@@ -21,7 +21,7 @@ enum HostDeviceName {
         while sanitized.first == "-" { sanitized.removeFirst() }
         while sanitized.last == "-" { sanitized.removeLast() }
         let name = String(sanitized)
-        if name.isEmpty { return "FWPlayer" }
+        if name.isEmpty { return "AllPlayer" }
         return String(name.prefix(63))
     }
 
