@@ -18,7 +18,7 @@ import Foundation
 let fwRemoteServiceType = "_allplayer._tcp"
 
 /// A protocol version so the two sides can detect a mismatch.
-let fwRemoteProtocolVersion = 13
+let fwRemoteProtocolVersion = 14
 
 /// The fixed id of the built-in Favorites playlist, so the remote can offer an
 /// "Add to Favorites" action. Mirrors `PlaylistManager.favoritesID`.
@@ -255,6 +255,24 @@ enum RemoteCommand: Codable, Hashable {
     /// Replace the "play next, after the current queue" list. When the playing engine's queue finishes,
     /// the first run starts on its engine (files or Apple Music), then the next run, and so on. Empty clears it.
     case setChain(runs: [RemoteChainRun])
+    // The player owns the "after the current queue" list (the remote only shows it and sends these edits). Every change is
+    // broadcast back as `RemoteMessage.chain`. `placement` is "next" (right after the current track) or "later" (the very end).
+    case chainAdd(items: [RemoteChainItem], placement: String)
+    /// Play these now: they go to the front, the current track and the rest of its queue are pushed behind them.
+    case chainPlayNow(items: [RemoteChainItem])
+    case chainRemove(ids: [String])
+    /// Move one item so it ends up at `toIndex` in the list.
+    case chainMove(id: String, toIndex: Int)
+    case chainClear
+    /// Play a listed item now (`fromHere`: and the items after it of the same engine; earlier ones are dropped).
+    case chainPlay(id: String, fromHere: Bool)
+}
+
+/// One entry of the player-owned list: exactly one of `file` / `music` is set. `id` is assigned by the player.
+struct RemoteChainItem: Codable, Hashable, Identifiable {
+    var id: String = ""
+    var file: RemoteQueueTrack? = nil
+    var music: RemoteChainMusic? = nil
 }
 
 /// One Apple Music song inside a chain run.
@@ -343,4 +361,6 @@ enum RemoteMessage: Codable {
     case catalogInfo(RemoteCatalogInfo)
     case searchResults(RemoteSearchResults)
     case thumbnails([RemoteThumbnail])
+    /// The player-owned "play after the current queue" list, sent whenever it changes (and on connect).
+    case chain([RemoteChainItem])
 }
