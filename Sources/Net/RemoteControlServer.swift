@@ -139,8 +139,12 @@ final class RemoteControlServer: ObservableObject {
             params.includePeerToPeer = true
             let listener = try NWListener(using: params)
             listener.service = NWListener.Service(name: bonjourName, type: fwRemoteServiceType)
-            listener.stateUpdateHandler = { [weak self] state in
-                Task { @MainActor in self?.handleListenerState(state) }
+            listener.stateUpdateHandler = { [weak self, weak listener] state in
+                Task { @MainActor in
+                    // 이미 교체된 옛 리스너의 늦은 신호(.cancelled 등)가 새 리스너의 .ready 를 덮어쓰지 않게 한다
+                    guard let self, let listener, self.listener === listener else { return }
+                    self.handleListenerState(state)
+                }
             }
             listener.newConnectionHandler = { [weak self] connection in
                 Task { @MainActor in self?.accept(connection) }
