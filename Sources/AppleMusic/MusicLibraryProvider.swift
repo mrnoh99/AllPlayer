@@ -1018,11 +1018,31 @@ final class MusicLibraryProvider {
         }
         if next {
             player.prepend(descriptor)
-        } else {
-            player.append(descriptor)
+            recordEnqueue(entry, next: next)
+            return true
         }
-        recordEnqueue(entry, next: next)
+        // 맨 뒤: 시스템 플레이어의 append 는 '나중에 재생'이라 우리가 만든 큐의 남은 곡들보다 앞(지금 곡 바로 다음)에
+        // 끼워 넣는 경우가 있다. 남은 곡이 있고 순서를 알면 시스템 큐는 건드리지 않고 관리 큐에만 기록해 두었다가,
+        // 곡이 넘어가는 순간(applyPendingQueueEdit)에 관리 큐 순서대로 시스템 큐를 다시 만든다.
+        if let anchor = currentManagedEntryIDWithMoreAfter() {
+            recordEnqueue(entry, next: false)
+            if dirtyAnchorID == nil { dirtyAnchorID = anchor }
+            AppLog.shared.add("대기열", "맨 뒤에 추가 기록 — 곡이 넘어갈 때 적용 (\(entry.title))")
+            return true
+        }
+        player.append(descriptor)
+        recordEnqueue(entry, next: false)
         return true
+    }
+
+    /// 관리 큐에서 지금 곡을 찾을 수 있고 그 뒤에 남은 곡이 있으면, 지금 곡의 항목 ID. 아니면 nil.
+    private func currentManagedEntryIDWithMoreAfter() -> String? {
+        guard let cur = player.nowPlayingItem else { return nil }
+        let store = cur.playbackStoreID
+        let current = QueueLogic.Current(itemID: String(cur.persistentID),
+                                         storeID: (store.isEmpty || store == "0") ? nil : store)
+        guard let i = QueueLogic.index(of: current, in: managedQueue), i + 1 < managedQueue.count else { return nil }
+        return managedQueue[i].id
     }
 
     /// 이미 재생한 곡(오래된 것부터). 곡이 바뀔 때마다 직전 곡을 쌓는다(최대 300곡). 변경되면 리모컨에 알린다.
