@@ -992,6 +992,19 @@ final class MusicLibraryProvider {
         return true
     }
 
+    /// 통합 대기열이 쓰는 값: 지금 곡과 그 뒤에 남은 곡들. 지금 곡이 앱이 만든 대기열에 없으면 지금 곡만(남은 곡은 모름).
+    func currentAndUpcoming() -> (current: QueueEntry, upcoming: [QueueEntry])? {
+        guard let item = player.nowPlayingItem else { return nil }
+        let store = item.playbackStoreID
+        let storeID = (store.isEmpty || store == "0") ? nil : store
+        let current = QueueLogic.Current(itemID: String(item.persistentID), storeID: storeID)
+        if let i = QueueLogic.index(of: current, in: managedQueue) {
+            return (managedQueue[i], Array(managedQueue[(i + 1)...]))
+        }
+        let entry = QueueEntry(id: String(item.persistentID), title: item.title ?? "곡", artist: item.artist, storeID: storeID)
+        return (entry, [])
+    }
+
     /// 현재 재생 큐에 한 곡을 추가한다. next == true 면 다음 곡(맨 앞), false 면 맨 뒤.
     func enqueue(itemID: String, next: Bool, title: String? = nil, artist: String? = nil, storeID: String? = nil) -> Bool {
         guard MPMediaLibrary.authorizationStatus() == .authorized else { return false }

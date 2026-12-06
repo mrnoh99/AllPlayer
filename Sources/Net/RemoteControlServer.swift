@@ -6,11 +6,19 @@ import Network
 /// clients over a length-prefixed JSON protocol.
 @MainActor
 final class RemoteControlServer: ObservableObject {
-    private unowned let player: AudioPlayer
-    /// 지금 엔진의 대기열이 끝나면 차례로 재생할 구간들(리모컨이 예약). 한 구간씩 꺼내 쓴다.
-    private var chainRuns: [RemoteChainRun] = []
+    unowned let player: AudioPlayer
+    /// 지금 엔진의 대기열이 끝나면 차례로 재생할 곡들. 아이패드가 소유한다(리모컨은 보여 주고 편집 명령만 보낸다).
+    var chain: [RemoteChainItem] = []
+    /// 방금 시작한 엔진(앱 상태가 따라오기 전의 짧은 구간 동안 쓰는 힌트)
+    var engineHint: (engine: ChainEngine, at: Date)?
     /// Apple Music 구간을 재생하는 동작(AllPlayerApp 이 연결)
     var playMusicRun: (([RemoteChainMusic]) -> Void)?
+    /// Apple Music 쪽 동작(AllPlayerApp 이 연결): 지금 엔진인가 / 듣던 곡이 있는가 / 남은 곡을 떼어 내기 / 대기열 앞에 끼워 재생 / 추가
+    var activeEngineIsMusic: (() -> Bool)?
+    var musicHasCurrent: (() -> Bool)?
+    var musicStash: (() -> (current: RemoteChainMusic?, remainder: [RemoteChainMusic]))?
+    var musicPlayNowKeepQueue: (([RemoteChainMusic]) -> Void)?
+    var musicEnqueue: (([RemoteChainMusic], Bool) -> Void)?
     private unowned let registry: SourceRegistry
     private unowned let playlists: PlaylistManager
     private unowned let artwork: ArtworkStore
@@ -96,23 +104,17 @@ final class RemoteControlServer: ObservableObject {
         clients.removeAll()
     }
 
-    /// 예약된 구간이 남아 있는가
-    var hasChainRuns: Bool { !chainRuns.isEmpty }
+    /// 예약된 곡이 남아 있는가
+    var hasChainRuns: Bool { !chain.isEmpty }
 
-    /// 파일 재생 또는 Apple Music 재생이 끝까지 재생됐을 때 불린다. 예약된 다음 구간이 있으면 그 엔진으로 이어 재생한다.
+    /// 파일 재생 또는 Apple Music 재생이 끝까지 재생됐을 때 불린다. 예약된 다음 곡들이 있으면 그 엔진으로 이어 재생한다.
     func chainEngineFinished() {
-        while let run = chainRuns.first {
-            chainRuns.removeFirst()
-            if let files = run.files, !files.isEmpty {
-                let tracks = files.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }
-                player.play(tracks: tracks, startAt: 0)
-                return
-            }
-            if let music = run.music, !music.isEmpty {
-                playMusicRun?(music)
-                return
-            }
-        }
+        guard let first = chain.first else { return }
+        let engine = Self.engine(of: first)
+        var run: [RemoteChainItem] = []
+        while let f = chain.first, Self.engine(of: f) == engine { run.append(chain.removeFirst()) }
+        broadcastChain()
+        startRun(run)
     }
 
     func start() {
@@ -313,6 +315,7 @@ final class RemoteControlServer: ObservableObject {
     private func welcome(_ link: RemoteLink) {
         link.send(.authResult(AuthResult(success: true, message: nil)))
         pushState(to: link)
+        link.send(.chain(chain))
         if let art = currentArtworkMessage() { link.send(.artwork(art)) }
         if let details = currentCatalogMessage() { link.send(.catalogInfo(details)) }
     }
@@ -366,7 +369,7 @@ final class RemoteControlServer: ObservableObject {
 
         case .next:
             // 대기열의 마지막 곡에서 다음으로 가려는데 예약된 구간이 있으면, 처음 곡으로 돌아가지 않고 예약된 쪽으로 넘어간다
-            if !chainRuns.isEmpty, player.repeatMode == .off,
+            if !chain.isEmpty, player.repeatMode == .off,
                let i = player.currentIndex, i + 1 >= player.queue.count {
                 player.pausePlayback()
                 chainEngineFinished()
@@ -440,8 +443,31 @@ final class RemoteControlServer: ObservableObject {
             player.play(tracks: queue, startAt: startAt, fromPlaylist: playlistUUID)
 
         case .setChain(let runs):
-            // 리모컨이 가진 '이어서 재생 예정' 목록 전체로 바꾼다(비어 있으면 예약 취소)
-            chainRuns = runs
+            // 옛 리모컨 호환: '이어서 재생 예정' 목록 전체로 바꾼다(비어 있으면 예약 취소)
+            chain = runs.flatMap { run -> [RemoteChainItem] in
+                (run.files ?? []).map { RemoteChainItem(id: UUID().uuidString, file: $0) }
+                    + (run.music ?? []).map { RemoteChainItem(id: UUID().uuidString, music: $0) }
+            }
+            broadcastChain()
+
+        case .chainAdd(let items, let placement):
+            chainAdd(items, next: placement == "next")
+
+        case .chainPlayNow(let items):
+            chainPlayNow(items)
+
+        case .chainRemove(let ids):
+            chainRemove(Set(ids))
+
+        case .chainMove(let id, let toIndex):
+            chainMove(id: id, to: toIndex)
+
+        case .chainClear:
+            chain.removeAll()
+            broadcastChain()
+
+        case .chainPlay(let id, let fromHere):
+            chainPlay(id: id, fromHere: fromHere)
 
         case .enqueue(let tracks):
             let queue = tracks.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }
@@ -520,19 +546,12 @@ final class RemoteControlServer: ObservableObject {
             let items = try await source.audioItems(in: path, recursive: recursive)
             guard !items.isEmpty else { return }
             let tracks = items.map { Track(sourceID: sourceID, item: $0) }
-            let hasQueue = player.currentIndex != nil && !player.queue.isEmpty
+            let wire = tracks.map { RemoteChainItem(file: RemoteQueueTrack(sourceID: $0.sourceID, path: $0.path, title: $0.title)) }
             switch placement {
-            case "now" where hasQueue:
-                // 폴더를 맨 앞(지금 곡 자리)에 넣고 듣던 곡·남은 곡은 그 뒤로 민다. 지난 곡 기록은 그대로 둔다.
-                let cur = min(max(player.currentIndex ?? 0, 0), player.queue.count - 1)
-                let newQueue = Array(player.queue[..<cur]) + tracks + Array(player.queue[cur...])
-                player.play(tracks: newQueue, startAt: cur, fromPlaylist: nil)
-            case "next" where hasQueue:
-                for t in tracks.reversed() { player.playNext(t) }
-            case "later" where hasQueue:
-                player.enqueue(tracks: tracks)
-            default:
-                player.play(tracks: tracks, startAt: 0, fromPlaylist: nil)
+            case "now": chainPlayNow(wire)
+            case "next": chainAdd(wire, next: true)
+            case "later": chainAdd(wire, next: false)
+            default: player.play(tracks: tracks, startAt: 0, fromPlaylist: nil)
             }
         } catch {
             player.errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -753,4 +772,202 @@ final class RemoteControlServer: ObservableObject {
         return parentEntries.contains { $0.kind == .directory && $0.path == path && $0.name == name }
     }
 
+}
+
+// MARK: - 통합 대기열(아이패드가 소유): 파일 엔진과 Apple Music 엔진을 한 목록으로 이어 재생
+
+/// 소리를 내는 엔진. 한 번에 하나만 재생할 수 있어 곡이 엔진을 넘나들 때는 곡 사이가 끊긴다.
+enum ChainEngine { case files, music }
+
+extension RemoteControlServer {
+    nonisolated static func engine(of item: RemoteChainItem) -> ChainEngine { item.file != nil ? .files : .music }
+
+    private func fresh(_ items: [RemoteChainItem]) -> [RemoteChainItem] {
+        items.filter { $0.file != nil || $0.music != nil }.map {
+            var copy = $0
+            copy.id = UUID().uuidString
+            return copy
+        }
+    }
+
+    private func fileItem(_ t: Track) -> RemoteChainItem {
+        RemoteChainItem(id: UUID().uuidString, file: RemoteQueueTrack(sourceID: t.sourceID, path: t.path, title: t.title))
+    }
+
+    func broadcastChain() {
+        for client in clients.values where client.isAuthenticated {
+            client.link.send(.chain(chain))
+        }
+    }
+
+    /// 지금 소리를 맡은 엔진: 방금 시작시킨 엔진이 있으면 그것(앱 상태가 따라오기 전), 아니면 Apple Music 이 마지막으로 재생했는지.
+    var activeEngine: ChainEngine {
+        if let hint = engineHint, Date().timeIntervalSince(hint.at) < 8 { return hint.engine }
+        return (activeEngineIsMusic?() ?? false) ? .music : .files
+    }
+
+    /// 지금 엔진에 듣던(또는 일시정지한) 곡이 있는가
+    var hasCurrentItem: Bool {
+        switch activeEngine {
+        case .files:
+            guard let cur = player.currentIndex else { return false }
+            return player.queue.indices.contains(cur)
+        case .music:
+            return musicHasCurrent?() ?? false
+        }
+    }
+
+    /// 지금 엔진의 대기열에서 남은 곡(과 원하면 지금 곡)을 떼어 낸다. 엔진 대기열에는 지금 곡까지만 남는다.
+    private func takePlaying(includeCurrent: Bool) -> [RemoteChainItem] {
+        switch activeEngine {
+        case .files:
+            guard let cur = player.currentIndex, player.queue.indices.contains(cur) else { return [] }
+            var items: [RemoteChainItem] = includeCurrent ? [fileItem(player.queue[cur])] : []
+            let rest = Array(player.queue[(cur + 1)...])
+            items += rest.map(fileItem)
+            if !rest.isEmpty { player.removeFromQueue(at: IndexSet((cur + 1)..<player.queue.count)) }
+            return items
+        case .music:
+            guard let taken = musicStash?() else { return [] }
+            var items: [RemoteChainItem] = []
+            if includeCurrent, let c = taken.current { items.append(RemoteChainItem(id: UUID().uuidString, music: c)) }
+            items += taken.remainder.map { RemoteChainItem(id: UUID().uuidString, music: $0) }
+            return items
+        }
+    }
+
+    /// 앞에서부터 같은 엔진인 곡들(한 번에 재생할 구간)
+    private func leadingRun(_ items: [RemoteChainItem]) -> (run: [RemoteChainItem], rest: [RemoteChainItem]) {
+        guard let first = items.first else { return ([], []) }
+        let engine = Self.engine(of: first)
+        let n = items.prefix { Self.engine(of: $0) == engine }.count
+        return (Array(items[..<n]), Array(items[n...]))
+    }
+
+    /// 한 구간을 그 엔진으로 새로 재생한다(그 엔진의 대기열은 이 구간으로 바뀐다).
+    func startRun(_ run: [RemoteChainItem]) {
+        guard let first = run.first else { return }
+        switch Self.engine(of: first) {
+        case .files:
+            engineHint = (.files, Date())
+            let tracks = run.compactMap { $0.file }.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }
+            player.play(tracks: tracks, startAt: 0)
+        case .music:
+            engineHint = (.music, Date())
+            if player.isPlaying || player.isLoading { player.pausePlayback() }
+            playMusicRun?(run.compactMap { $0.music })
+        }
+    }
+
+    private func appendDirect(_ items: [RemoteChainItem], engine: ChainEngine) {
+        switch engine {
+        case .files: player.enqueue(tracks: items.compactMap { $0.file }.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) })
+        case .music: musicEnqueue?(items.compactMap { $0.music }, false)
+        }
+    }
+
+    private func nextDirect(_ items: [RemoteChainItem], engine: ChainEngine) {
+        switch engine {
+        case .files:
+            for f in items.compactMap({ $0.file }).reversed() {
+                player.playNext(Track(sourceID: f.sourceID, path: f.path, title: f.title))
+            }
+        case .music: musicEnqueue?(items.compactMap { $0.music }, true)
+        }
+    }
+
+    /// 다음에 재생(next) / 맨 뒤에 추가. 맨 뒤는 예약 목록의 끝이다(엔진 대기열 끝에 붙이면 예약된 곡들보다 앞에 놓인다).
+    func chainAdd(_ incoming: [RemoteChainItem], next: Bool) {
+        let items = fresh(incoming)
+        guard !items.isEmpty else { return }
+        guard hasCurrentItem || !chain.isEmpty else {
+            // 아무것도 재생 중이 아니면 바로 재생한다
+            let (run, rest) = leadingRun(items)
+            chain.append(contentsOf: rest)
+            startRun(run)
+            broadcastChain()
+            return
+        }
+        let engine = activeEngine
+        let sameEngine = items.allSatisfy { Self.engine(of: $0) == engine }
+        if next {
+            if sameEngine, hasCurrentItem {
+                nextDirect(items, engine: engine)
+                return
+            }
+            // 다른 엔진 곡: 지금 곡 뒤에 남은 곡들을 예약 목록으로 옮기고 그 앞에 새 곡을 둔다 — 지금 곡이 끝나면 새 곡, 그다음 원래 남은 곡
+            let remainder = takePlaying(includeCurrent: false)
+            chain.insert(contentsOf: items + remainder, at: 0)
+        } else {
+            if sameEngine, chain.isEmpty, hasCurrentItem {
+                appendDirect(items, engine: engine)
+                return
+            }
+            chain.append(contentsOf: items)
+        }
+        broadcastChain()
+    }
+
+    /// 지금 재생: 새 곡을 맨 앞(지금 곡 자리)에 넣고, 듣던 곡과 그 엔진의 남은 곡은 그 뒤로 민다. 대기열을 지우지 않는다.
+    func chainPlayNow(_ incoming: [RemoteChainItem]) {
+        let items = fresh(incoming)
+        guard !items.isEmpty else { return }
+        let (run, tail) = leadingRun(items)
+        guard hasCurrentItem else {
+            chain.insert(contentsOf: tail, at: 0)
+            startRun(run)
+            broadcastChain()
+            return
+        }
+        guard let first = run.first else { return }
+        if Self.engine(of: first) == activeEngine {
+            switch activeEngine {
+            case .files:
+                // 지난 곡 기록은 그대로 두고, 새 곡이 지금 곡 자리에 들어가며 듣던 곡·남은 곡이 뒤로 밀린다
+                let cur = min(max(player.currentIndex ?? 0, 0), player.queue.count - 1)
+                let added = run.compactMap { $0.file }.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }
+                let newQueue = Array(player.queue[..<cur]) + added + Array(player.queue[cur...])
+                engineHint = (.files, Date())
+                player.play(tracks: newQueue, startAt: cur, fromPlaylist: nil)
+            case .music:
+                engineHint = (.music, Date())
+                musicPlayNowKeepQueue?(run.compactMap { $0.music })
+            }
+            chain.insert(contentsOf: tail, at: 0)
+        } else {
+            // 다른 엔진: 지금 곡과 남은 곡을 예약 목록 맨 앞으로 옮기고(새 곡들이 끝나면 이어진다), 새 곡을 재생한다
+            let stash = takePlaying(includeCurrent: true)
+            chain.insert(contentsOf: tail + stash, at: 0)
+            startRun(run)
+        }
+        broadcastChain()
+    }
+
+    func chainRemove(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        chain.removeAll { ids.contains($0.id) }
+        broadcastChain()
+    }
+
+    func chainMove(id: String, to index: Int) {
+        guard let from = chain.firstIndex(where: { $0.id == id }) else { return }
+        let to = min(max(index, 0), chain.count - 1)
+        guard to != from else { return }
+        chain.insert(chain.remove(at: from), at: to)
+        broadcastChain()
+    }
+
+    /// 예약 목록의 곡을 지금 재생한다. fromHere 면 이 곡부터(같은 엔진 구간까지, 앞쪽 곡은 건너뜀), 아니면 이 곡만.
+    func chainPlay(id: String, fromHere: Bool) {
+        guard let idx = chain.firstIndex(where: { $0.id == id }) else { return }
+        var run: [RemoteChainItem]
+        if fromHere {
+            let (r, _) = leadingRun(Array(chain[idx...]))
+            run = r
+            chain = Array(chain[(idx + run.count)...])
+        } else {
+            run = [chain.remove(at: idx)]
+        }
+        chainPlayNow(run)
+    }
 }

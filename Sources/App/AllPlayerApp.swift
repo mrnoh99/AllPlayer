@@ -60,6 +60,11 @@ struct AllPlayerApp: App {
                     appleMusic.onAppleMusicQueueFinished = { [weak remoteServer] in remoteServer?.chainEngineFinished() }
                     appleMusic.chainPending = { [weak remoteServer] in remoteServer?.hasChainRuns ?? false }
                     remoteServer.playMusicRun = { [weak appleMusic] songs in appleMusic?.playChainedMusic(songs) }
+                    remoteServer.activeEngineIsMusic = { [weak appleMusic] in appleMusic?.appleMusicActive ?? false }
+                    remoteServer.musicHasCurrent = { [weak appleMusic] in appleMusic?.chainHasCurrent() ?? false }
+                    remoteServer.musicStash = { [weak appleMusic] in appleMusic?.chainStash() ?? (nil, []) }
+                    remoteServer.musicPlayNowKeepQueue = { [weak appleMusic] songs in appleMusic?.playChainedMusic(songs, keepQueue: true) }
+                    remoteServer.musicEnqueue = { [weak appleMusic] songs, next in appleMusic?.chainEnqueue(songs, next: next) }
                     appleMusic.healExtra = { [weak remoteServer] in remoteServer?.refreshListenerAfterBackground(force: false) }
                     appleMusic.start()
                 }

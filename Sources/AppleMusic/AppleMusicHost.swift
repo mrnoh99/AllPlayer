@@ -154,11 +154,36 @@ final class AppleMusicHost: ObservableObject {
     private var queueEndCheck: DispatchWorkItem?
 
     /// 예약된 구간의 Apple Music 곡들을 재생한다.
-    func playChainedMusic(_ songs: [RemoteChainMusic]) {
+    func playChainedMusic(_ songs: [RemoteChainMusic], keepQueue: Bool = false) {
         amStartedAt = Date()
         appleMusicWasPlaying = false
         let entries = songs.map { QueueEntry(id: $0.id, title: $0.title, artist: $0.artist, storeID: $0.storeID) }
-        library.play(PlayLibraryRequest(category: .songLibrary, queue: entries))
+        var request = PlayLibraryRequest(category: .songLibrary, queue: entries)
+        if keepQueue { request.keepQueue = true }
+        library.play(request)
+    }
+
+    // MARK: - 통합 대기열(RemoteControlServer)이 쓰는 Apple Music 동작
+
+    private func chainMusic(_ e: QueueEntry) -> RemoteChainMusic {
+        RemoteChainMusic(id: e.id, title: e.title, artist: e.artist, storeID: e.storeID)
+    }
+
+    /// Apple Music 에 듣던(또는 일시정지한) 곡이 있는가
+    func chainHasCurrent() -> Bool { MPMusicPlayerController.systemMusicPlayer.nowPlayingItem != nil }
+
+    /// 지금 곡과 남은 곡을 돌려주고, Apple Music 대기열에는 지금 곡만 남긴다(곡이 넘어가는 순간 적용되는 편집으로).
+    func chainStash() -> (current: RemoteChainMusic?, remainder: [RemoteChainMusic]) {
+        guard let taken = library.currentAndUpcoming() else { return (nil, []) }
+        if !taken.upcoming.isEmpty { _ = library.setQueueOrder([taken.current.id]) }
+        return (chainMusic(taken.current), taken.upcoming.map(chainMusic))
+    }
+
+    /// 곡들을 다음에 재생(next) / 맨 뒤에 추가. '다음'은 순서가 유지되도록 거꾸로 하나씩 넣는다.
+    func chainEnqueue(_ songs: [RemoteChainMusic], next: Bool) {
+        for s in (next ? Array(songs.reversed()) : songs) {
+            _ = library.enqueue(itemID: s.id, next: next, title: s.title, artist: s.artist, storeID: s.storeID)
+        }
     }
 
     /// systemMusicPlayer 가 '재생 중' 이었다가 '정지'(.stopped) 로 바뀌면 큐가 끝난 것이다.
