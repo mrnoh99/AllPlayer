@@ -172,6 +172,12 @@ final class MultipeerService: NSObject, ObservableObject {
     func refreshLANAfterBackground() {
         runOnMain {
             guard self.myRole != .unset else { return }
+            if self.myRole == .player, self.lan.isReady {
+                // 리모컨이 이미 붙어 있으면 연결은 두고 광고만 새로 올린다(죽은 연결은 리모컨 쪽이 감지해 다시 붙는다)
+                AppLog.shared.add("LAN", "백그라운드에서 돌아옴 — 연결은 유지하고 광고만 새로 등록")
+                self.lan.refreshListenerOnly()
+                return
+            }
             AppLog.shared.add("LAN", "백그라운드에서 돌아옴 — LAN 연결을 새로 시작")
             self.lan.restart()
         }
