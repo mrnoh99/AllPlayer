@@ -231,6 +231,13 @@ final class AppleMusicHost: ObservableObject {
         }
         multipeer.onCommand = { [weak self] cmd in self?.handle(cmd) }
         observeAppleMusicQueueEnd()
+        library.onManagedQueueExhausted = { [weak self] in
+            guard let self else { return }
+            self.appleMusicWasPlaying = false
+            self.queueEndCheck?.cancel()
+            AppLog.shared.add("대기열", "Apple Music 대기열 소진 — 예약된 구간으로 넘어감(있으면)")
+            self.onAppleMusicQueueFinished?()
+        }
         library.onQueueChanged = { [weak self] in self?.sendQueue() }
         NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification,
                                                object: nil, queue: .main) { [weak self] _ in

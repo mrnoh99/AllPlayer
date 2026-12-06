@@ -1179,6 +1179,9 @@ final class MusicLibraryProvider {
 
     /// 곡이 바뀌었을 때 호출: 보류된 대기열 편집이 있으면 편집한 순서의 다음 곡부터 큐를 다시 만들어 이어 재생한다.
     /// 곡 사이에서 일어나는 전환이라 재생 중간에 멈칫하지 않는다(넘어간 곡의 첫 부분이 잠깐 들릴 수 있다).
+    /// 편집한 대기열에 이어질 곡이 없어 이 앱이 재생을 멈췄을 때 불린다.
+    var onManagedQueueExhausted: (() -> Void)?
+
     func applyPendingQueueEdit(itemID: String?, storeID: String?) {
         guard Thread.isMainThread else {
             DispatchQueue.main.async { [weak self] in self?.applyPendingQueueEdit(itemID: itemID, storeID: storeID) }
@@ -1193,6 +1196,7 @@ final class MusicLibraryProvider {
             // 지금 곡 뒤에 남은 곡이 없다(전체 삭제 등): 시스템 큐에는 옛 다음 곡이 남아 있어 그대로 두면 재생되므로 멈춘다
             AppLog.shared.add("대기열", "곡 전환 — 이어질 곡이 없어 재생을 멈춤")
             player.stop()
+            onManagedQueueExhausted?()   // 예약된 구간(파일곡 등)이 있으면 그쪽으로 넘어가게 알린다
             return
         }
         let descriptors = makeDescriptors(entries)
