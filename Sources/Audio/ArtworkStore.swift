@@ -124,6 +124,22 @@ final class ArtworkStore: ObservableObject {
         }
     }
 
+    /// A small JPEG cover for a list row, for sending to a remote: from the cache, else the
+    /// file's embedded picture or a cover image beside it. Needs a directly readable (local)
+    /// file; returns nil otherwise (no network, to keep browsing cheap).
+    func thumbnailJPEG(track: Track, directURL: URL?, maxDimension: CGFloat = 96) async -> Data? {
+        let key = Self.key(for: track)
+        if cachedImage(key) == nil, let disk = loadDisk(key) { cache(key, disk) }
+        if cachedImage(key) == nil {
+            guard !missing.contains(key), !inFlight.contains(key), let directURL else { return nil }
+            inFlight.insert(key)
+            var data = await AlbumArtwork.embedded(from: directURL)
+            if data == nil { data = AlbumArtwork.sidecar(in: directURL.deletingLastPathComponent()) }
+            finish(key: key, data: data, maxDimension: 300)
+        }
+        return cachedImage(key)?.fwDownscaled(to: maxDimension).jpegData(compressionQuality: 0.6)
+    }
+
     /// Online-only artwork (MusicKit → iTunes) from the track's artist/album,
     /// for sources whose file must not be read here — e.g. an audio CD that's
     /// streaming, where a second reader on the disc would disturb playback.

@@ -370,6 +370,21 @@ final class RemoteControlServer: ObservableObject {
                 link.send(.listing(listing))
             }
 
+        case .requestThumbnails(let tracks):
+            // 한 번에 너무 많이 읽지 않는다(목록 화면에 보이는 만큼만 온다)
+            let wanted = Array(tracks.prefix(40))
+            Task {
+                var batch: [RemoteThumbnail] = []
+                for remote in wanted {
+                    let track = Track(sourceID: remote.sourceID, path: remote.path, title: remote.title)
+                    let direct = registry.source(for: remote.sourceID)?.directURL(forPath: remote.path)
+                    guard let jpeg = await artwork.thumbnailJPEG(track: track, directURL: direct) else { continue }
+                    batch.append(RemoteThumbnail(trackID: track.id, jpegBase64: jpeg.base64EncodedString()))
+                    if batch.count >= 10 { link.send(.thumbnails(batch)); batch = [] }
+                }
+                if !batch.isEmpty { link.send(.thumbnails(batch)) }
+            }
+
         case .setQueue(let tracks, let startAt, let playlistID):
             let queue = tracks.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }
             guard !queue.isEmpty, queue.indices.contains(startAt) else { return }
