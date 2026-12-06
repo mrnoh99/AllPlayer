@@ -96,9 +96,14 @@ final class AppleMusicHost: ObservableObject {
         healTimer?.invalidate()
         healTimer = nil
         guard background, started else { return }
+        var ticks = 0
         let t = Timer(timeInterval: 15, repeats: true) { [weak self] _ in
             self?.healExtra?()
             guard let self, self.started, !self.multipeer.isConnected else { return }
+            // 광고가 정상으로 올라와 있으면 1분에 한 번만 새로 등록한다 — 15초마다 내렸다 올리면
+            // 접속하려는 리모컨의 연결을 끊거나 찾기를 방해할 수 있다.
+            ticks += 1
+            guard !self.multipeer.lanIsReady || ticks % 4 == 0 else { return }
             AppLog.shared.add("백그라운드", "리모컨 미연결 — LAN 광고를 다시 등록")
             self.multipeer.refreshLANAfterBackground()
         }
