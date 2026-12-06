@@ -11,6 +11,9 @@ struct PlayerView: View {
     @EnvironmentObject private var playlists: PlaylistManager
     @Environment(\.dismiss) private var dismiss
     var onShowQueue: (() -> Void)? = nil
+    /// 시트가 아니라 화면 안에 겹쳐 보일 때(iPad/Mac) 닫는 동작. 없으면 시트를 닫는다.
+    var onClose: (() -> Void)? = nil
+    private func close() { if let onClose { onClose() } else { dismiss() } }
 
     @State private var isLoading = false
     @State private var draggingUpcoming: Int?
@@ -50,7 +53,7 @@ struct PlayerView: View {
                     .frame(width: 40, height: 5)
                     .padding(.top, 8)
 
-                if isWide {
+                if isWide, amNow == nil {
                     HStack(alignment: .top, spacing: 24) {
                         nowPlayingColumn
                             .frame(width: 340)
@@ -72,7 +75,7 @@ struct PlayerView: View {
         // dismiss and show no drag indicator, so without this the full player
         // can't be closed. Esc / ⌘W also dismiss it.
         .overlay(alignment: .topTrailing) {
-            Button { dismiss() } label: {
+            Button { close() } label: {
                 Image(systemName: "xmark.circle.fill")
                     .font(.title2)
                     .symbolRenderingMode(.hierarchical)
@@ -89,7 +92,7 @@ struct PlayerView: View {
             if !isWide, let onShowQueue, !player.queue.isEmpty {
                 ToolbarItem(placement: .primaryAction) {
                     Button {
-                        dismiss()
+                        close()
                         onShowQueue()
                     } label: {
                         Label("Queue", systemImage: "list.bullet")
