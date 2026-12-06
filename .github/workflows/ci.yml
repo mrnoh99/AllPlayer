@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    runs-on: macos-15
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: iOS Simulator
+            destination: generic/platform=iOS Simulator
+            configuration: Debug
+          - name: Mac Catalyst
+            destination: generic/platform=macOS,variant=Mac Catalyst
+            configuration: Debug
+          # Optimised build: catches problems that only show with whole-module optimisation.
+          - name: iOS Simulator, Release
+            destination: generic/platform=iOS Simulator
+            configuration: Release
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project AllPlayer.xcodeproj \
+            -scheme AllPlayer \
+            -configuration ${{ matrix.configuration }} \
+            -destination '${{ matrix.destination }}' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+  tests:
+    name: Unit tests
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Test
+        run: swift test

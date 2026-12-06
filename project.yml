@@ -1,0 +1,121 @@
+name: AllPlayer
+options:
+  bundleIdPrefix: com.mrnoh99
+  createIntermediateGroups: true
+  deploymentTarget:
+    iOS: "17.0"
+
+packages:
+  # Pure-Swift SMB2/3 client used for direct in-app connection to SMB shares.
+  # If this dependency is removed, the app still builds; the SMB feature is
+  # compiled out via `#if canImport(SMBClient)` and reports as unavailable.
+  SMBClient:
+    url: https://github.com/kishikawakatsumi/SMBClient
+    from: 0.3.1
+
+  # OPTIONAL — third-party decoders for formats Core Audio can't play natively
+  # (Ogg Vorbis / Opus). The decoder in Sources/Audio/OggAudioDecoder.swift is
+  # compiled in only when the C library modules `CVorbis` and/or `COpus` are
+  # available (`#if canImport(...)`), so the app builds fine without them.
+  #
+  # To enable Ogg/Opus playback, add a SwiftPM package that vends those modules
+  # (libvorbisfile / libopusfile from Xiph) and list it under the AllPlayer
+  # target's `dependencies`. The package must expose system-library targets named
+  # `CVorbis` (headers <vorbis/vorbisfile.h>) and `COpus` (<opus/opusfile.h>).
+
+# Set DEVELOPMENT_TEAM in target settings below, or pick a team in Xcode → Signing.
+
+settings:
+  base:
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "75"
+    SWIFT_VERSION: "5.9"
+    CODE_SIGN_STYLE: Automatic
+    CODE_SIGN_IDENTITY: Apple Development
+    # Automatic signing reconciles the entitlements against the provisioning
+    # profile during the build (e.g. after setting a team / enabling MusicKit),
+    # which otherwise fails with "entitlements file was modified during the
+    # build". Allow it so dev builds proceed.
+    CODE_SIGN_ALLOW_ENTITLEMENTS_MODIFICATION: YES
+
+targets:
+  AllPlayer:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: Sources
+    dependencies:
+      - package: SMBClient
+    # Team ID comes from Config/Local.xcconfig (git-ignored) via Signing.xcconfig.
+    configFiles:
+      Debug: Config/Signing.xcconfig
+      Release: Config/Signing.xcconfig
+    entitlements:
+      path: Support/AllPlayer.entitlements
+    info:
+      path: Support/Info.plist
+      properties:
+        CFBundleDisplayName: AllPlayer
+        # Wire the bundle version/build to the build settings so bumping
+        # CURRENT_PROJECT_VERSION / MARKETING_VERSION actually reaches the app
+        # (xcodegen otherwise hard-codes 1 / 1.0 when regenerating Info.plist).
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSApplicationCategoryType: public.app-category.music
+        # Standard App Store export-compliance answer: the app uses only
+        # Apple-provided HTTPS (TLS) for catalog lookups, which is exempt, so
+        # no annual self-classification report is required.
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UIBackgroundModes:
+          - audio
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        NSLocalNetworkUsageDescription: "AllPlayer connects to SMB shares and advertises itself on your local network so AllPlayerRemote can control playback."
+        NSAppleMusicUsageDescription: "AllPlayer looks up album artwork, release year, and genre in the Apple Music catalog for the tracks you play."
+        NSBonjourServices:
+          - _allplayer._tcp
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.mrnoh99.allplayer.track
+            UTTypeDescription: AllPlayer Track
+            UTTypeConformsTo:
+              - public.data
+            UTTypeTagSpecification: {}
+    settings:
+      base:
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: Apple Development
+        PRODUCT_BUNDLE_IDENTIFIER: com.mrnoh99.allplayer
+        PRODUCT_NAME: AllPlayer
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        ENABLE_PREVIEWS: YES
+        # C DST decoder (Sources/DST) is reached from Swift through a bridging header.
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Bridging/AllPlayer-Bridging-Header.h
+        OTHER_SWIFT_FLAGS: "-DFWDST_BRIDGED"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        # Mac Catalyst: build a native Mac desktop app from the same target
+        # that ships to iPhone and iPad.
+        SUPPORTS_MACCATALYST: YES
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+        DERIVE_MACCATALYST_PRODUCT_BUNDLE_IDENTIFIER: YES
+        MACOSX_DEPLOYMENT_TARGET: "14.0"
+
+schemes:
+  AllPlayer:
+    build:
+      targets:
+        AllPlayer: all
+    run:
+      config: Debug
