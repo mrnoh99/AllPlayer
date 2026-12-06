@@ -54,7 +54,9 @@ struct AllPlayerApp: App {
                     switch phase {
                     case .background:
                         backgroundedAt = Date()
+                        appleMusic.setBackground(true)
                     case .active:
+                        appleMusic.setBackground(false)
                         appleMusic.onBecomeActive(awayFor: backgroundedAt.map { Date().timeIntervalSince($0) } ?? 0)
                         backgroundedAt = nil
                     default:
