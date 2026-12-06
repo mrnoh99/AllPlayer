@@ -206,6 +206,9 @@ enum RemoteCommand: Codable, Hashable {
     case showNowPlaying
     /// Find folders and files by name across every source; answered with `searchResults`.
     case search(query: String)
+    /// Ask for small covers of these files (list rows); answered with `thumbnails`. Files with no
+    /// readable cover (e.g. on a network share) are simply left out of the answer.
+    case requestThumbnails(tracks: [RemoteQueueTrack])
     /// Toggle shuffle on/off.
     case toggleShuffle
     /// Cycle repeat: off → all → one → off.
@@ -252,6 +255,13 @@ enum RemoteCommand: Codable, Hashable {
 /// frequent state push so the image isn't re-sent on every update). The JPEG is
 /// Base64-encoded and downscaled.
 struct RemoteArtwork: Codable, Hashable {
+    var trackID: String
+    var jpegBase64: String
+}
+
+/// A small cover for one file in a list (not necessarily the playing track). `trackID` is
+/// `sourceID::path`, the same id the remote derives from a queue track.
+struct RemoteThumbnail: Codable, Hashable {
     var trackID: String
     var jpegBase64: String
 }
@@ -312,4 +322,5 @@ enum RemoteMessage: Codable {
     case artwork(RemoteArtwork)
     case catalogInfo(RemoteCatalogInfo)
     case searchResults(RemoteSearchResults)
+    case thumbnails([RemoteThumbnail])
 }
