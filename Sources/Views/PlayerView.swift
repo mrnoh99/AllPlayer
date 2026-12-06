@@ -48,7 +48,11 @@ struct PlayerView: View {
     @State private var scrollToLyrics = 0
 
     /// Apple Music 이 재생 중이면 그 곡을 보여주고 조작한다.
-    private var amNow: NowPlayingMessage? { appleMusic.appleMusicActive ? appleMusic.nowPlaying : nil }
+    private var amNow: NowPlayingMessage? {
+        // 파일이 재생 중이면 Apple Music 상태가 남아 있어도 파일 쪽을 보인다
+        if player.isPlaying || player.isLoading { return nil }
+        return appleMusic.appleMusicActive ? appleMusic.nowPlaying : nil
+    }
 
     var body: some View {
         GeometryReader { geo in
