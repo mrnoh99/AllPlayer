@@ -131,18 +131,15 @@ final class AppleMusicHost: ObservableObject {
     }
 
     /// 파일 재생이 소리를 내기 시작하면 Apple Music(시스템 플레이어)을 멈춘다 — 한 번에 한 엔진.
-    /// 파일 대기열이 끝나면 이어서 재생할 Apple Music 요청(리모컨이 예약). 한 번 쓰면 비운다.
-    private var pendingAfterFiles: PlayLibraryRequest?
     /// Apple Music 재생이 끝까지 재생되어 멈췄을 때(사용자가 일시정지한 경우는 제외) 불린다.
     var onAppleMusicQueueFinished: (() -> Void)?
     private var appleMusicWasPlaying = false
     private var queueEndCheck: DispatchWorkItem?
 
-    /// 파일 재생 대기열이 다 끝났을 때 AllPlayerApp 이 부른다.
-    func fileQueueFinished() {
-        guard let req = pendingAfterFiles else { return }
-        pendingAfterFiles = nil
-        library.play(req)
+    /// 예약된 구간의 Apple Music 곡들을 재생한다.
+    func playChainedMusic(_ songs: [RemoteChainMusic]) {
+        let entries = songs.map { QueueEntry(id: $0.id, title: $0.title, artist: $0.artist, storeID: $0.storeID) }
+        library.play(PlayLibraryRequest(category: .songLibrary, queue: entries))
     }
 
     /// systemMusicPlayer 가 '재생 중' 이었다가 '정지'(.stopped) 로 바뀌면 큐가 끝난 것이다.
@@ -286,9 +283,6 @@ final class AppleMusicHost: ObservableObject {
         case .playLibrary:
             guard let req = cmd.play else { return }
             library.play(req)
-        case .chainAfterFiles:
-            // 리모컨이 가진 '이어서 재생 예정' 목록 전체로 바꾼다(play 가 없으면 예약 취소)
-            pendingAfterFiles = cmd.play
         case .enqueueNext, .enqueueLater:
             guard let e = cmd.enqueue else { return }
             let ok = library.enqueue(itemID: e.itemID, next: cmd.command == .enqueueNext,

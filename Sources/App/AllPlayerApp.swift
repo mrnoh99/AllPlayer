@@ -46,8 +46,9 @@ struct AllPlayerApp: App {
                     appleMusic.fileEngineIsActive = { [weak player] in (player?.isPlaying ?? false) || (player?.isLoading ?? false) }
                     appleMusic.appleMusicWillStart = { [weak player] in player?.pausePlayback() }
                     // 한 엔진의 재생이 끝나면 리모컨이 예약해 둔 다른 엔진으로 이어 간다
-                    player.onQueueFinished = { [weak appleMusic] in appleMusic?.fileQueueFinished() }
-                    appleMusic.onAppleMusicQueueFinished = { [weak remoteServer] in remoteServer?.appleMusicQueueFinished() }
+                    player.onQueueFinished = { [weak remoteServer] in remoteServer?.chainEngineFinished() }
+                    appleMusic.onAppleMusicQueueFinished = { [weak remoteServer] in remoteServer?.chainEngineFinished() }
+                    remoteServer.playMusicRun = { [weak appleMusic] songs in appleMusic?.playChainedMusic(songs) }
                     appleMusic.start()
                 }
                 .onReceive(player.$isPlaying.removeDuplicates()) { playing in

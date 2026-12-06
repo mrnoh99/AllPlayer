@@ -7,8 +7,10 @@ import Network
 @MainActor
 final class RemoteControlServer: ObservableObject {
     private unowned let player: AudioPlayer
-    /// Apple Music 대기열이 끝나면 이어서 재생할 파일 곡(리모컨이 예약). 한 번 쓰면 비운다.
-    private var pendingAfterAppleMusic: [Track]?
+    /// 지금 엔진의 대기열이 끝나면 차례로 재생할 구간들(리모컨이 예약). 한 구간씩 꺼내 쓴다.
+    private var chainRuns: [RemoteChainRun] = []
+    /// Apple Music 구간을 재생하는 동작(AllPlayerApp 이 연결)
+    var playMusicRun: (([RemoteChainMusic]) -> Void)?
     private unowned let registry: SourceRegistry
     private unowned let playlists: PlaylistManager
     private unowned let artwork: ArtworkStore
@@ -94,11 +96,20 @@ final class RemoteControlServer: ObservableObject {
         clients.removeAll()
     }
 
-    /// Apple Music 재생이 끝났을 때 AppleMusicHost 가 부른다. 예약이 있으면 파일 재생을 시작한다.
-    func appleMusicQueueFinished() {
-        guard let tracks = pendingAfterAppleMusic, !tracks.isEmpty else { return }
-        pendingAfterAppleMusic = nil
-        player.play(tracks: tracks, startAt: 0)
+    /// 파일 재생 또는 Apple Music 재생이 끝까지 재생됐을 때 불린다. 예약된 다음 구간이 있으면 그 엔진으로 이어 재생한다.
+    func chainEngineFinished() {
+        while let run = chainRuns.first {
+            chainRuns.removeFirst()
+            if let files = run.files, !files.isEmpty {
+                let tracks = files.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }
+                player.play(tracks: tracks, startAt: 0)
+                return
+            }
+            if let music = run.music, !music.isEmpty {
+                playMusicRun?(music)
+                return
+            }
+        }
     }
 
     func start() {
@@ -400,11 +411,9 @@ final class RemoteControlServer: ObservableObject {
             let playlistUUID = playlistID.flatMap { UUID(uuidString: $0) }
             player.play(tracks: queue, startAt: startAt, fromPlaylist: playlistUUID)
 
-        case .chainAfterAppleMusic(let tracks):
+        case .setChain(let runs):
             // 리모컨이 가진 '이어서 재생 예정' 목록 전체로 바꾼다(비어 있으면 예약 취소)
-            pendingAfterAppleMusic = tracks.isEmpty
-                ? nil
-                : tracks.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }
+            chainRuns = runs
 
         case .enqueue(let tracks):
             let queue = tracks.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }

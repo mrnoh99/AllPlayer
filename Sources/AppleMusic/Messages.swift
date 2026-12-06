@@ -29,7 +29,6 @@ enum AMRemoteCommand: String, Codable {
     case saveQueue          // 함께 오는 `saveQueue` 요청으로 재생 대기열(과 재생한 곡)을 새 플레이리스트로 저장
     case clearQueue         // 재생한 곡 목록과 대기열을 모두 지운다(재생 중인 곡만 남김)
     case setQueueOrder      // 함께 오는 `queueIDs`(지금 곡부터 남은 항목의 새 순서)로 재생 대기열을 고쳐 짠다(순서 변경·삭제)
-    case chainAfterFiles    // 파일 재생 대기열이 끝나면 함께 오는 `play` 요청을 이어서 재생(nil 이면 예약 취소)
     case suspendKeepAlive   // 함께 오는 `suspend` 값: true 면 백그라운드 유지(무음 오디오)를 잠시 끈다 — FWPlayer 가 DAC 샘플레이트를 바꿀 수 있게
 }
 
