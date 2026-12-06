@@ -31,6 +31,7 @@ struct AppleMusicBrowseView: View {
     @State private var selectedPlaylist: MusicKit.Playlist?
     @State private var lastHomeError: String?
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     private var sections: [BrowseSection] {
         if mode == .search {
@@ -71,11 +72,9 @@ struct AppleMusicBrowseView: View {
             }
         }
         .task { if auth == .authorized, homeSections.isEmpty { await loadHome() } }
-        .onAppear {
-            guard mode == .home, auth == .authorized, let t = lastLoadedAt,
-                  Date().timeIntervalSince(t) > 15, !loading else { return }
-            Task { await loadHome() }
-        }
+        .onAppear { reloadIfStale() }
+        // 앱을 오래 켜 둔 채 돌아왔을 때도 오래된 내용이면 새로 불러온다
+        .onChange(of: scenePhase) { _, phase in if phase == .active { reloadIfStale() } }
         .onChange(of: searchText) { _, q in scheduleSearch(q) }
     }
 
@@ -84,11 +83,23 @@ struct AppleMusicBrowseView: View {
         BrowseActions(appleMusic: appleMusic, remoteServer: remoteServer, player: player)
     }
 
+    /// 홈은 15초(최근 재생 반영), 새로운 음악·검색 둘러보기는 30분이 지나면 다시 열 때 새로 불러온다.
+    private func reloadIfStale() {
+        guard auth == .authorized, let t = lastLoadedAt, !loading else { return }
+        let limit: TimeInterval = mode == .home ? 15 : 1800
+        guard Date().timeIntervalSince(t) > limit else { return }
+        Task { await loadHome() }
+    }
+
     // MARK: - 화면
 
     private var carouselView: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 26) {
+                if let t = lastLoadedAt {
+                    Text("마지막 갱신 \(t.formatted(date: .abbreviated, time: .shortened)) · 아래로 당겨 새로고침")
+                        .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20)
+                }
                 ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
                     BrowseCarousel(section: section, featured: index == 0)
                 }
