@@ -37,7 +37,10 @@ struct NowPlayingBar: View {
     private var isWide: Bool { horizontalSizeClass == .regular }
 
     /// Apple Music 이 재생 중이면 그 곡을 보여주고 조작한다.
-    private var amNow: NowPlayingMessage? { appleMusic.appleMusicActive ? appleMusic.nowPlaying : nil }
+    private var amNow: NowPlayingMessage? {
+        if player.isPlaying || player.isLoading { return nil }   // 파일 재생 중이면 파일 쪽을 보인다
+        return appleMusic.appleMusicActive ? appleMusic.nowPlaying : nil
+    }
     private var shownIsPlaying: Bool { amNow?.isPlaying ?? isPlaying }
 
     var body: some View {

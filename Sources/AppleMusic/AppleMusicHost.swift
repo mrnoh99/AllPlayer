@@ -311,6 +311,10 @@ final class AppleMusicHost: ObservableObject {
         }
         music.onNowPlayingChanged = { [weak self] np in
             guard let self else { return }
+            // 파일 재생 중에는 Apple Music 곡 정보를 받지 않는다. Mac 에서는 시스템 '지금 재생 중'
+            // (osascript·MediaRemote·NowPlayingCenter)에 이 앱의 파일 재생이 잡혀 Apple Music 곡으로 오인된다.
+            // Apple Music 이 시작되면 appleMusicWillStart 가 먼저 파일을 멈추므로 정상 재생은 막히지 않는다.
+            if self.fileEngineIsActive?() == true { return }
             let enriched = self.enrichNowPlaying(np)
             self.noteAppleMusicItemChange(itemID: enriched.itemID, storeID: enriched.storeID)
             self.library.noteNowPlaying(itemID: enriched.itemID, storeID: enriched.storeID,
@@ -721,7 +725,7 @@ final class AppleMusicHost: ObservableObject {
     }
 
     private func sendEnrichedNowPlaying() {
-        guard let base = music.current else { return }
+        guard fileEngineIsActive?() != true, let base = music.current else { return }
         let enriched = enrichNowPlaying(base)
         sendNowPlayingToRemote(enriched)
         DispatchQueue.main.async { self.nowPlaying = enriched }
