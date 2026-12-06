@@ -178,7 +178,7 @@ final class AppleMusicHost: ObservableObject {
                     let state = MPMusicPlayerController.systemMusicPlayer.playbackState
                     guard state == .stopped, self.appleMusicWasPlaying else { return }
                     self.appleMusicWasPlaying = false
-                    self.onAppleMusicQueueFinished?()
+                    self.fireAppleMusicQueueFinished()
                 }
                 self.queueEndCheck = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
@@ -222,6 +222,21 @@ final class AppleMusicHost: ObservableObject {
         appleMusicActive = false
         let sp = MPMusicPlayerController.systemMusicPlayer
         if sp.playbackState == .playing { sp.pause() }
+        // 파일이 재생을 맡았으니 'Apple Music 재생 중이었다' 기억을 지운다. 지우지 않으면 파일 재생 중에 Apple Music 곡을
+        // '다음에 재생'으로 추가하는 순간(예약 구간이 생김) 폴링이 멈춰 있는 Apple Music 을 '끝났다'로 오판해 즉시 넘어간다.
+        appleMusicWasPlaying = false
+        amEndTicks = 0
+        amLastWasLastOfQueue = false
+        queueEndCheck?.cancel()
+    }
+
+    /// Apple Music 대기열이 끝났음을 알린다. 파일 엔진이 재생·로딩 중이면 Apple Music 의 끝이 아니므로 무시한다.
+    private func fireAppleMusicQueueFinished() {
+        if fileEngineIsActive?() == true {
+            AppLog.shared.add("대기열", "Apple Music 끝 신호 무시 — 파일이 재생 중")
+            return
+        }
+        onAppleMusicQueueFinished?()
     }
 
     // MARK: - 연결 (PhoneToPad AppModel.wire 의 플레이어 부분)
@@ -239,7 +254,7 @@ final class AppleMusicHost: ObservableObject {
             self.appleMusicWasPlaying = false
             self.queueEndCheck?.cancel()
             AppLog.shared.add("대기열", "Apple Music 대기열 소진 — 예약된 구간으로 넘어감(있으면)")
-            self.onAppleMusicQueueFinished?()
+            self.fireAppleMusicQueueFinished()
         }
         library.onQueueChanged = { [weak self] in self?.sendQueue() }
         NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification,
@@ -313,7 +328,7 @@ final class AppleMusicHost: ObservableObject {
                 appleMusicWasPlaying = false
                 queueEndCheck?.cancel()
                 sp.pause()
-                onAppleMusicQueueFinished?()
+                fireAppleMusicQueueFinished()
             } else {
                 music.next()
             }
@@ -501,7 +516,7 @@ final class AppleMusicHost: ObservableObject {
         appleMusicWasPlaying = false
         queueEndCheck?.cancel()
         AppLog.shared.add("대기열", "Apple Music 재생 끝 감지(폴링) — 예약된 구간으로 넘어감")
-        onAppleMusicQueueFinished?()
+        fireAppleMusicQueueFinished()
     }
 
     /// 곡이 바뀌었는데 이 앱이 관리하는 대기열 밖의 곡이면(마지막 곡이 끝나 시스템이 자동 재생·다음 곡으로 넘어간 경우),
@@ -518,7 +533,7 @@ final class AppleMusicHost: ObservableObject {
             queueEndCheck?.cancel()
             MPMusicPlayerController.systemMusicPlayer.pause()
             AppLog.shared.add("대기열", "대기열 밖의 곡으로 넘어감 — 예약된 구간으로 넘어감")
-            onAppleMusicQueueFinished?()
+            fireAppleMusicQueueFinished()
         }
     }
 
