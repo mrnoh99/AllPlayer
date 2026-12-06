@@ -69,6 +69,19 @@ struct ContentView: View {
                     }
             } detail: {
                 detail
+                    // iPad/Mac: 전체 플레이어는 왼쪽 사이드바를 가리지 않도록 상세 영역 위에만 겹쳐 보인다.
+                    .overlay {
+                        if showingPlayer, horizontalSizeClass == .regular {
+                            PlayerView(onShowQueue: showQueue, onClose: { showingPlayer = false })
+                                .environmentObject(player)
+                                .environmentObject(artwork)
+                                .environmentObject(playlists)
+                                .environmentObject(appleMusic)
+                                .background(Color(.systemBackground).ignoresSafeArea())
+                                .transition(.move(edge: .bottom))
+                        }
+                    }
+                    .animation(.easeInOut(duration: 0.25), value: showingPlayer)
             }
 
             // The Now Playing bar is a real layout sibling docked at the bottom,
@@ -107,6 +120,7 @@ struct ContentView: View {
                 .environmentObject(player)
                 .environmentObject(artwork)
                 .environmentObject(playlists)
+                .environmentObject(appleMusic)
         })
         .alert("New Playlist", isPresented: $showingNewPlaylist) {
             TextField("Playlist name", text: $newPlaylistName)
@@ -600,7 +614,7 @@ private struct PlayerPresentation<SheetContent: View>: ViewModifier {
 
     func body(content: Content) -> some View {
         if fullScreen {
-            content.fullScreenCover(isPresented: $isPresented, content: sheet)
+            content   // 넓은 화면은 상세 영역 위 오버레이로 보여준다(ContentView.detail)
         } else {
             content.sheet(isPresented: $isPresented, content: sheet)
         }
