@@ -155,6 +155,8 @@ final class AppleMusicHost: ObservableObject {
 
     /// 예약된 구간의 Apple Music 곡들을 재생한다.
     func playChainedMusic(_ songs: [RemoteChainMusic]) {
+        amStartedAt = Date()
+        appleMusicWasPlaying = false
         let entries = songs.map { QueueEntry(id: $0.id, title: $0.title, artist: $0.artist, storeID: $0.storeID) }
         library.play(PlayLibraryRequest(category: .songLibrary, queue: entries))
     }
@@ -177,6 +179,7 @@ final class AppleMusicHost: ObservableObject {
                     guard let self else { return }
                     let state = MPMusicPlayerController.systemMusicPlayer.playbackState
                     guard state == .stopped, self.appleMusicWasPlaying else { return }
+                    guard !self.inAppleMusicStartGrace else { return }   // 시작 직후의 일시적 정지(폴링이 나중에 다시 본다)
                     self.appleMusicWasPlaying = false
                     self.fireAppleMusicQueueFinished()
                 }
@@ -307,6 +310,10 @@ final class AppleMusicHost: ObservableObject {
 
     /// Apple Music 을 움직이는 명령이면 먼저 파일 재생을 멈춘다(한 번에 한 엔진).
     private func yieldFileEngineIfNeeded(for command: AMRemoteCommand) {
+        if command == .playLibrary || command == .play || command == .playPause {
+            amStartedAt = Date()
+            if fileEngineIsActive?() == true { appleMusicWasPlaying = false }
+        }
         switch command {
         case .play, .playPause, .next, .prev, .playLibrary, .enqueueNext, .enqueueLater:
             if fileEngineIsActive?() == true { appleMusicWillStart?() }
@@ -498,7 +505,13 @@ final class AppleMusicHost: ObservableObject {
     /// 1초마다: 알림(상태 변경)을 놓쳤거나 시스템이 '일시정지' 로 끝내는 경우에도 Apple Music 대기열이 끝난 것을 알아챈다.
     /// 예약된 구간이 있을 때만 본다. 정지/곡 없음/(마지막 곡이 끝에서 멈춤) 상태가 2초 이어지면 끝난 것으로 본다.
     private var amEndTicks = 0
+    /// Apple Music 재생을 막 시작한(요청한) 시각. 시작 직후에는 큐를 갈아 끼우느라 상태가 잠깐 '정지/일시정지' 로 보이므로,
+    /// 이 시간 동안은 '끝났다' 판정을 하지 않는다(오판하면 예약해 둔 파일 곡이 곧바로 다시 시작된다).
+    private var amStartedAt = Date.distantPast
+    private static let amStartGrace: TimeInterval = 6
+    private var inAppleMusicStartGrace: Bool { Date().timeIntervalSince(amStartedAt) < Self.amStartGrace }
     private func pollAppleMusicQueueEnd() {
+        if inAppleMusicStartGrace { amEndTicks = 0; return }
         let sp = MPMusicPlayerController.systemMusicPlayer
         if sp.playbackState == .playing {
             appleMusicWasPlaying = true
@@ -524,6 +537,7 @@ final class AppleMusicHost: ObservableObject {
     private var amLastWasLastOfQueue = false
     private func noteAppleMusicItemChange(itemID: String?, storeID: String?) {
         guard chainPending?() == true else { amLastWasLastOfQueue = false; return }
+        if inAppleMusicStartGrace { return }
         let cur = QueueLogic.Current(itemID: itemID, storeID: storeID)
         if library.managedQueue.contains(where: { cur.matches($0.id) }) {
             amLastWasLastOfQueue = !library.hasMoreAfterCurrent
