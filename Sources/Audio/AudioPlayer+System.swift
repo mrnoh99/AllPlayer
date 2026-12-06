@@ -97,11 +97,23 @@ extension AudioPlayer {
             let gap = now.timeIntervalSince(last)
             last = now
             let route = AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portName }.joined(separator: ",")
-            DiagnosticsLog.log("background", "생존 확인 — 간격 \(Int(gap))초, 파일 재생=\(self.isPlaying), 불러오는 중=\(self.isLoading), 출력=\(route)")
+            DiagnosticsLog.log("background", "생존 확인 — 간격 \(Int(gap))초, 메모리 \(Self.memoryFootprintMB())MB, 파일 재생=\(self.isPlaying), 불러오는 중=\(self.isLoading), 출력=\(route)")
         }
         timer.resume()
         backgroundPulse = timer
         #endif
+    }
+
+    /// 이 앱이 쓰는 메모리(MB). iOS 가 메모리 초과로 앱을 강제 종료(signal 9)하는 기준과 같은 값(phys_footprint)이다.
+    static func memoryFootprintMB() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let kr = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return kr == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : -1
     }
 
     func stopBackgroundPulse() {
