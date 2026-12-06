@@ -60,9 +60,9 @@ struct PlayerView: View {
                         nowPlayingColumn
                             .frame(width: 400)
                         queueColumn
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(18)
                             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                     .padding(.horizontal, 32)
                     .padding(.vertical, 24)
