@@ -48,6 +48,7 @@ struct AllPlayerApp: App {
                     // 한 엔진의 재생이 끝나면 리모컨이 예약해 둔 다른 엔진으로 이어 간다
                     player.onQueueFinished = { [weak remoteServer] in remoteServer?.chainEngineFinished() }
                     appleMusic.onAppleMusicQueueFinished = { [weak remoteServer] in remoteServer?.chainEngineFinished() }
+                    appleMusic.chainPending = { [weak remoteServer] in remoteServer?.hasChainRuns ?? false }
                     remoteServer.playMusicRun = { [weak appleMusic] songs in appleMusic?.playChainedMusic(songs) }
                     appleMusic.start()
                 }

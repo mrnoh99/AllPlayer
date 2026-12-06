@@ -133,6 +133,8 @@ final class AppleMusicHost: ObservableObject {
     /// 파일 재생이 소리를 내기 시작하면 Apple Music(시스템 플레이어)을 멈춘다 — 한 번에 한 엔진.
     /// Apple Music 재생이 끝까지 재생되어 멈췄을 때(사용자가 일시정지한 경우는 제외) 불린다.
     var onAppleMusicQueueFinished: (() -> Void)?
+    /// 예약된 구간이 남아 있는지(AllPlayerApp 이 연결)
+    var chainPending: (() -> Bool)?
     private var appleMusicWasPlaying = false
     private var queueEndCheck: DispatchWorkItem?
 
@@ -254,7 +256,16 @@ final class AppleMusicHost: ObservableObject {
         case .play:       music.play()
         case .pause:      music.pause()
         case .playPause:  music.togglePlayPause()
-        case .next:       music.next()
+        case .next:
+            // 관리 대기열의 마지막 곡인데 예약된 구간이 있으면, 시스템 큐에 남은 Music 앱의 다음 곡 대신 예약된 쪽으로 넘어간다
+            if chainPending?() == true, !library.hasMoreAfterCurrent {
+                appleMusicWasPlaying = false
+                queueEndCheck?.cancel()
+                sp.pause()
+                onAppleMusicQueueFinished?()
+            } else {
+                music.next()
+            }
         case .prev:       stepBack()
         case .volumeUp:   volume.changeVolume(by: 0.0625)
         case .volumeDown: volume.changeVolume(by: -0.0625)
