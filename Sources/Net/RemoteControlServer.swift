@@ -180,6 +180,17 @@ final class RemoteControlServer: ObservableObject {
         }
     }
 
+    /// 백그라운드에서 돌아왔거나(`force`) 광고가 내려가 있으면 파일용 Bonjour 리스너를 새로 올린다.
+    /// 이미 맺은 연결은 그대로 두고, 리스너만 다시 등록한다(백그라운드에서 광고가 조용히 사라지는 경우 대비).
+    func refreshListenerAfterBackground(force: Bool) {
+        guard listener != nil || !isRestarting else { return }
+        guard force || !isListening else { return }
+        listener?.cancel()
+        listener = nil
+        isRestarting = false
+        startListener()
+    }
+
     private func scheduleListenerRestart() {
         guard !isRestarting else { return }
         isRestarting = true

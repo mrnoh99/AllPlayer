@@ -87,6 +87,8 @@ final class AppleMusicHost: ObservableObject {
     // MARK: - 백그라운드 자가 복구
 
     private var healTimer: Timer?
+    /// 백그라운드 점검 때 함께 부르는 추가 복구(파일용 리스너 등)
+    var healExtra: (() -> Void)?
 
     /// 앱이 백그라운드로 가면(무음 오디오로 살아 있는 동안) 리모컨이 없는 상태에서 15초마다 LAN 광고를 다시 등록한다.
     /// 백그라운드에서 Bonjour 광고가 조용히 사라지면 리모컨이 아무리 찾아도 이 기기를 못 찾기 때문이다.
@@ -95,6 +97,7 @@ final class AppleMusicHost: ObservableObject {
         healTimer = nil
         guard background, started else { return }
         let t = Timer(timeInterval: 15, repeats: true) { [weak self] _ in
+            self?.healExtra?()
             guard let self, self.started, !self.multipeer.isConnected else { return }
             AppLog.shared.add("백그라운드", "리모컨 미연결 — LAN 광고를 다시 등록")
             self.multipeer.refreshLANAfterBackground()
