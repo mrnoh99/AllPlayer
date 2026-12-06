@@ -287,7 +287,17 @@ final class AppleMusicHost: ObservableObject {
             guard let req = cmd.play else { return }
             library.play(req)
         case .chainAfterFiles:
-            pendingAfterFiles = cmd.play
+            // play 가 없으면 예약 취소, 있으면 이미 예약된 곡들 뒤에 이어 붙인다
+            if let new = cmd.play {
+                if var cur = pendingAfterFiles, let q = cur.queue, let add = new.queue {
+                    cur.queue = q + add
+                    pendingAfterFiles = cur
+                } else {
+                    pendingAfterFiles = new
+                }
+            } else {
+                pendingAfterFiles = nil
+            }
         case .enqueueNext, .enqueueLater:
             guard let e = cmd.enqueue else { return }
             let ok = library.enqueue(itemID: e.itemID, next: cmd.command == .enqueueNext,
