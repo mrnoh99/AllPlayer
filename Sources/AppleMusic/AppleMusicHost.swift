@@ -42,7 +42,11 @@ final class AppleMusicHost: ObservableObject {
     let volume = VolumeController()
     let library = MusicLibraryProvider()
 
-    @Published var nowPlaying: NowPlayingMessage?
+    @Published var nowPlaying: NowPlayingMessage? {
+        didSet { if nowPlaying?.isPlaying == true { appleMusicActive = true } }
+    }
+    /// 지금 소리를 내는 쪽이 Apple Music 인지 (iPad 하단 재생 바가 파일곡 대신 이 곡을 보여준다)
+    @Published var appleMusicActive = false
     @Published var playback: PlaybackPosition?
     @Published var musicSource: MusicAppSource = MusicAppSource(
         rawValue: UserDefaults.standard.string(forKey: "musicSource") ?? "") ?? .music
@@ -177,6 +181,7 @@ final class AppleMusicHost: ObservableObject {
     }
 
     func fileEngineDidStart() {
+        appleMusicActive = false
         let sp = MPMusicPlayerController.systemMusicPlayer
         if sp.playbackState == .playing { sp.pause() }
     }
@@ -201,6 +206,7 @@ final class AppleMusicHost: ObservableObject {
         music.onNowPlayingChanged = { [weak self] np in
             guard let self else { return }
             let enriched = self.enrichNowPlaying(np)
+            self.noteAppleMusicItemChange(itemID: enriched.itemID, storeID: enriched.storeID)
             self.library.noteNowPlaying(itemID: enriched.itemID, storeID: enriched.storeID,
                                         title: enriched.title, artist: enriched.artist)
             self.library.applyPendingQueueEdit(itemID: enriched.itemID, storeID: enriched.storeID)
@@ -429,9 +435,52 @@ final class AppleMusicHost: ObservableObject {
         positionTimer = nil
     }
 
+    /// 1초마다: 알림(상태 변경)을 놓쳤거나 시스템이 '일시정지' 로 끝내는 경우에도 Apple Music 대기열이 끝난 것을 알아챈다.
+    /// 예약된 구간이 있을 때만 본다. 정지/곡 없음/(마지막 곡이 끝에서 멈춤) 상태가 2초 이어지면 끝난 것으로 본다.
+    private var amEndTicks = 0
+    private func pollAppleMusicQueueEnd() {
+        let sp = MPMusicPlayerController.systemMusicPlayer
+        if sp.playbackState == .playing {
+            appleMusicWasPlaying = true
+            amEndTicks = 0
+            return
+        }
+        guard appleMusicWasPlaying, chainPending?() == true else { amEndTicks = 0; return }
+        let dur = sp.nowPlayingItem?.playbackDuration ?? 0
+        let atEnd = sp.nowPlayingItem == nil
+            || sp.playbackState == .stopped
+            || (sp.playbackState == .paused && dur > 0 && sp.currentPlaybackTime >= dur - 0.7 && !library.hasMoreAfterCurrent)
+        amEndTicks = atEnd ? amEndTicks + 1 : 0
+        guard amEndTicks >= 2 else { return }
+        amEndTicks = 0
+        appleMusicWasPlaying = false
+        queueEndCheck?.cancel()
+        AppLog.shared.add("대기열", "Apple Music 재생 끝 감지(폴링) — 예약된 구간으로 넘어감")
+        onAppleMusicQueueFinished?()
+    }
+
+    /// 곡이 바뀌었는데 이 앱이 관리하는 대기열 밖의 곡이면(마지막 곡이 끝나 시스템이 자동 재생·다음 곡으로 넘어간 경우),
+    /// 예약된 구간이 있으면 그 곡을 멈추고 예약된 쪽으로 넘어간다.
+    private var amLastWasLastOfQueue = false
+    private func noteAppleMusicItemChange(itemID: String?, storeID: String?) {
+        guard chainPending?() == true else { amLastWasLastOfQueue = false; return }
+        let cur = QueueLogic.Current(itemID: itemID, storeID: storeID)
+        if library.managedQueue.contains(where: { cur.matches($0.id) }) {
+            amLastWasLastOfQueue = !library.hasMoreAfterCurrent
+        } else if amLastWasLastOfQueue {
+            amLastWasLastOfQueue = false
+            appleMusicWasPlaying = false
+            queueEndCheck?.cancel()
+            MPMusicPlayerController.systemMusicPlayer.pause()
+            AppLog.shared.add("대기열", "대기열 밖의 곡으로 넘어감 — 예약된 구간으로 넘어감")
+            onAppleMusicQueueFinished?()
+        }
+    }
+
     private func sendPosition() {
         guard started else { return }
         let sp = MPMusicPlayerController.systemMusicPlayer
+        pollAppleMusicQueueEnd()
         guard let item = sp.nowPlayingItem else { return }
         let dur = item.playbackDuration
         guard dur > 0 else { return }
