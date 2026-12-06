@@ -8,6 +8,7 @@ import SwiftUI
 struct NowPlayingBar: View {
     @EnvironmentObject private var player: AudioPlayer
     @EnvironmentObject private var artwork: ArtworkStore
+    @EnvironmentObject private var appleMusic: AppleMusicHost
     @EnvironmentObject private var playlists: PlaylistManager
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     var onTap: () -> Void
@@ -34,6 +35,10 @@ struct NowPlayingBar: View {
     /// Wide layouts (iPad/Mac) show the full Apple Music bar; compact (iPhone)
     /// trims the secondary controls so the essentials still fit.
     private var isWide: Bool { horizontalSizeClass == .regular }
+
+    /// Apple Music 이 재생 중이면 그 곡을 보여주고 조작한다.
+    private var amNow: NowPlayingMessage? { appleMusic.appleMusicActive ? appleMusic.nowPlaying : nil }
+    private var shownIsPlaying: Bool { amNow?.isPlaying ?? isPlaying }
 
     var body: some View {
         HStack(spacing: isWide ? 22 : 14) {
@@ -73,7 +78,7 @@ struct NowPlayingBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(player.currentTrack == nil)
+            .disabled(player.currentTrack == nil || amNow != nil)
         }
         .padding(.horizontal, isWide ? 22 : 16)
         .padding(.vertical, 10)
@@ -99,19 +104,22 @@ struct NowPlayingBar: View {
 
     private var transport: some View {
         HStack(spacing: isWide ? 20 : 16) {
-            if isWide {
+            if isWide, amNow == nil {
                 Button { Haptics.tap(); Task { @MainActor in player.toggleShuffle() } } label: {
                     Image(systemName: "shuffle")
                         .font(.subheadline)
                         .foregroundStyle(isShuffled ? Color.accentColor : .secondary)
                 }
             }
-            Button { Haptics.tap(); Task { @MainActor in player.previous() } } label: {
+            Button {
+                Haptics.tap()
+                if amNow != nil { appleMusic.music.prev() } else { Task { @MainActor in player.previous() } }
+            } label: {
                 Image(systemName: "backward.fill").font(.title3)
             }
-            .disabled(!canGoPrevious)
+            .disabled(amNow == nil && !canGoPrevious)
 
-            if isLoading {
+            if isLoading, amNow == nil {
                 // Tap to give up (e.g. the music server can't be reached from this network).
                 Button { Haptics.tap(); Task { @MainActor in player.cancelLoading() } } label: {
                     ZStack {
@@ -123,17 +131,23 @@ struct NowPlayingBar: View {
                 }
                 .accessibilityLabel("Cancel loading")
             } else {
-                Button { Haptics.tap(); Task { @MainActor in player.togglePlayPause() } } label: {
-                    Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.title)
+                Button {
+                    Haptics.tap()
+                    if amNow != nil { appleMusic.music.togglePlayPause() } else { Task { @MainActor in player.togglePlayPause() } }
+                } label: {
+                    Image(systemName: shownIsPlaying ? "pause.fill" : "play.fill").font(.title)
                 }
             }
 
-            Button { Haptics.tap(); Task { @MainActor in player.next() } } label: {
+            Button {
+                Haptics.tap()
+                if amNow != nil { appleMusic.music.next() } else { Task { @MainActor in player.next() } }
+            } label: {
                 Image(systemName: "forward.fill").font(.title3)
             }
-            .disabled(!canGoNext)
+            .disabled(amNow == nil && !canGoNext)
 
-            if isWide {
+            if isWide, amNow == nil {
                 Button { Haptics.tap(); Task { @MainActor in player.cycleRepeatMode() } } label: {
                     Image(systemName: repeatMode == .one ? "repeat.1" : "repeat")
                         .font(.subheadline)
@@ -154,7 +168,7 @@ struct NowPlayingBar: View {
                 .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(title.isEmpty ? "Not Playing" : title)
+                Text(amNow?.title ?? (title.isEmpty ? "Not Playing" : title))
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                 if let subtitle {
@@ -166,7 +180,7 @@ struct NowPlayingBar: View {
             }
             Spacer(minLength: 8)
 
-            if let track = player.currentTrack {
+            if let track = player.currentTrack, amNow == nil {
                 Button { playlists.toggleFavorite(track) } label: {
                     Image(systemName: playlists.isFavorite(track) ? "star.fill" : "star")
                         .font(.footnote)
@@ -180,7 +194,17 @@ struct NowPlayingBar: View {
 
     @ViewBuilder
     private var cover: some View {
-        if let image = player.currentTrack.flatMap({ artwork.image(for: $0) }) {
+        if let np = amNow {
+            if let data = np.artworkJPEG, let image = UIImage(data: data) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Image(systemName: "music.note")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color.secondary.opacity(0.18))
+            }
+        } else if let image = player.currentTrack.flatMap({ artwork.image(for: $0) }) {
             Image(uiImage: image).resizable().scaledToFill()
         } else {
             Image(systemName: "music.note")
@@ -194,6 +218,7 @@ struct NowPlayingBar: View {
     /// Artist and the sampling rate (the rate is always shown — it matters for a
     /// bit-perfect/lossless player).
     private var subtitle: String? {
+        if let np = amNow { return np.artist.isEmpty ? nil : np.artist }
         if let skipNotice { return skipNotice }
         if isLoading, let loadingDetail { return loadingDetail }
         var parts: [String] = []

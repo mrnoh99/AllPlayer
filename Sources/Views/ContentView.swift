@@ -20,6 +20,7 @@ struct ContentView: View {
     @EnvironmentObject private var playlists: PlaylistManager
     @EnvironmentObject private var artwork: ArtworkStore
     @EnvironmentObject private var remoteServer: RemoteControlServer
+    @EnvironmentObject private var appleMusic: AppleMusicHost
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var selection: SidebarSelection?
@@ -134,7 +135,7 @@ struct ContentView: View {
     /// The floating Now Playing bar, shown when something is loaded.
     @ViewBuilder
     private var nowPlayingBar: some View {
-        if player.currentTrack != nil {
+        if player.currentTrack != nil || appleMusic.appleMusicActive {
             NowPlayingBar(
                 onTap: { showingPlayer = true },
                 onShowQueue: showQueue

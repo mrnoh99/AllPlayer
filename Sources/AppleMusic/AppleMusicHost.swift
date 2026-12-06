@@ -42,7 +42,11 @@ final class AppleMusicHost: ObservableObject {
     let volume = VolumeController()
     let library = MusicLibraryProvider()
 
-    @Published var nowPlaying: NowPlayingMessage?
+    @Published var nowPlaying: NowPlayingMessage? {
+        didSet { if nowPlaying?.isPlaying == true { appleMusicActive = true } }
+    }
+    /// 지금 소리를 내는 쪽이 Apple Music 인지 (iPad 하단 재생 바가 파일곡 대신 이 곡을 보여준다)
+    @Published var appleMusicActive = false
     @Published var playback: PlaybackPosition?
     @Published var musicSource: MusicAppSource = MusicAppSource(
         rawValue: UserDefaults.standard.string(forKey: "musicSource") ?? "") ?? .music
@@ -177,6 +181,7 @@ final class AppleMusicHost: ObservableObject {
     }
 
     func fileEngineDidStart() {
+        appleMusicActive = false
         let sp = MPMusicPlayerController.systemMusicPlayer
         if sp.playbackState == .playing { sp.pause() }
     }
