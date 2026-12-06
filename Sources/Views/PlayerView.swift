@@ -7,6 +7,7 @@ import SwiftUI
 struct PlayerView: View {
     @EnvironmentObject private var player: AudioPlayer
     @EnvironmentObject private var artwork: ArtworkStore
+    @EnvironmentObject private var appleMusic: AppleMusicHost
     @EnvironmentObject private var playlists: PlaylistManager
     @Environment(\.dismiss) private var dismiss
     var onShowQueue: (() -> Void)? = nil
@@ -37,6 +38,9 @@ struct PlayerView: View {
     /// Whether the Apple Music Catalog details panel is expanded.
     @State private var detailsExpanded = false
     @State private var lyricsExpanded = true
+
+    /// Apple Music 이 재생 중이면 그 곡을 보여주고 조작한다.
+    private var amNow: NowPlayingMessage? { appleMusic.appleMusicActive ? appleMusic.nowPlaying : nil }
 
     var body: some View {
         GeometryReader { geo in
@@ -100,6 +104,9 @@ struct PlayerView: View {
         .onReceive(player.objectWillChange) { _ in
             Task { @MainActor in refreshFromPlayer() }
         }
+        .onReceive(appleMusic.objectWillChange) { _ in
+            Task { @MainActor in refreshFromPlayer() }
+        }
     }
 
     // MARK: - Now Playing (left)
@@ -128,7 +135,7 @@ struct PlayerView: View {
     /// The core catalog fields, shown directly on the detail screen.
     @ViewBuilder
     private var catalogSummary: some View {
-        if let info = player.currentCatalogInfo, info.hasDisplayableDetails {
+        if amNow == nil, let info = player.currentCatalogInfo, info.hasDisplayableDetails {
             VStack(alignment: .leading, spacing: 6) {
                 detailRow("Album", info.albumTitle)
                 detailRow("Artist", info.artistName)
@@ -154,7 +161,7 @@ struct PlayerView: View {
     /// there); plain lyrics are shown as text.
     @ViewBuilder
     private var lyricsPanel: some View {
-        if let info = player.currentCatalogInfo, let plain = info.lyrics, !plain.isEmpty {
+        if amNow == nil, let info = player.currentCatalogInfo, let plain = info.lyrics, !plain.isEmpty {
             DisclosureGroup(isExpanded: $lyricsExpanded) {
                 Group {
                     if let lines = info.syncedLyrics, !lines.isEmpty {
@@ -184,7 +191,7 @@ struct PlayerView: View {
     /// collapsible panel so they don't crowd the screen.
     @ViewBuilder
     private var catalogDetails: some View {
-        if let info = player.currentCatalogInfo, Self.hasExtended(info) {
+        if amNow == nil, let info = player.currentCatalogInfo, Self.hasExtended(info) {
             DisclosureGroup(isExpanded: $detailsExpanded) {
                 VStack(alignment: .leading, spacing: 8) {
                     detailRow("Rating", info.contentRating)
@@ -255,7 +262,9 @@ struct PlayerView: View {
 
     private var artworkView: some View {
         Group {
-            if let cover = player.currentTrack.flatMap({ artwork.image(for: $0) }) {
+            if let np = amNow, let data = np.artworkJPEG, let img = UIImage(data: data) {
+                Image(uiImage: img).resizable().scaledToFill()
+            } else if amNow == nil, let cover = player.currentTrack.flatMap({ artwork.image(for: $0) }) {
                 Image(uiImage: cover).resizable().scaledToFill()
             } else {
                 Image(systemName: "music.note")
@@ -274,7 +283,7 @@ struct PlayerView: View {
     private var infoRow: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                if isLoading {
+                if isLoading, amNow == nil {
                     ProgressView()
                 } else {
                     Text(title)
@@ -287,7 +296,7 @@ struct PlayerView: View {
                     .lineLimit(1)
                 // Shown only when the fuller catalog summary isn't (it would repeat
                 // the album/year/genre otherwise).
-                if player.currentCatalogInfo == nil, let albumYear = albumYearText {
+                if amNow != nil || player.currentCatalogInfo == nil, let albumYear = albumYearText {
                     Text(albumYear)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -296,7 +305,7 @@ struct PlayerView: View {
             }
             Spacer(minLength: 8)
 
-            if let track = player.currentTrack {
+            if let track = player.currentTrack, amNow == nil {
                 Button {
                     playlists.toggleFavorite(track)
                 } label: {
@@ -380,7 +389,7 @@ struct PlayerView: View {
                         .onEnded { _ in
                             let target = scrubTime
                             isScrubbing = false
-                            Task { @MainActor in player.seek(to: target) }
+                            if amNow != nil { appleMusic.uiSeek(to: target) } else { Task { @MainActor in player.seek(to: target) } }
                         }
                 )
             }
@@ -400,7 +409,7 @@ struct PlayerView: View {
         HStack(spacing: 0) {
             Button {
                 Haptics.tap()
-                Task { @MainActor in player.toggleShuffle() }
+                if amNow != nil { appleMusic.uiToggleShuffle() } else { Task { @MainActor in player.toggleShuffle() } }
             } label: {
                 Image(systemName: "shuffle")
                     .font(.title3)
@@ -412,13 +421,13 @@ struct PlayerView: View {
             HStack(spacing: 36) {
                 Button {
                     Haptics.tap()
-                    Task { @MainActor in player.previous() }
+                    if amNow != nil { appleMusic.music.prev() } else { Task { @MainActor in player.previous() } }
                 } label: {
                     Image(systemName: "backward.fill").font(.title)
                 }
-                .disabled(!canGoPrevious)
+                .disabled(amNow == nil && !canGoPrevious)
 
-                if isLoading {
+                if isLoading, amNow == nil {
                     // Preparing the track — a spinner you can tap to give up (e.g. the music
                     // server can't be reached from this network).
                     Button { Haptics.tap(); Task { @MainActor in player.cancelLoading() } } label: {
@@ -434,7 +443,7 @@ struct PlayerView: View {
                 } else {
                     Button {
                         Haptics.tap()
-                        Task { @MainActor in player.togglePlayPause() }
+                        if amNow != nil { appleMusic.music.togglePlayPause() } else { Task { @MainActor in player.togglePlayPause() } }
                     } label: {
                         Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
                             .font(.system(size: 60))
@@ -443,18 +452,18 @@ struct PlayerView: View {
 
                 Button {
                     Haptics.tap()
-                    Task { @MainActor in player.next() }
+                    if amNow != nil { appleMusic.music.next() } else { Task { @MainActor in player.next() } }
                 } label: {
                     Image(systemName: "forward.fill").font(.title)
                 }
-                .disabled(!canGoNext)
+                .disabled(amNow == nil && !canGoNext)
             }
 
             Spacer()
 
             Button {
                 Haptics.tap()
-                Task { @MainActor in player.cycleRepeatMode() }
+                if amNow != nil { appleMusic.uiCycleRepeat() } else { Task { @MainActor in player.cycleRepeatMode() } }
             } label: {
                 Image(systemName: repeatMode == .one ? "repeat.1" : "repeat")
                     .font(.title3)
@@ -662,6 +671,23 @@ struct PlayerView: View {
     // MARK: - State
 
     private func refreshFromPlayer() {
+        if let np = amNow {
+            isLoading = false
+            title = np.title.isEmpty ? "Not Playing" : np.title
+            artist = np.artist.isEmpty ? nil : np.artist
+            album = np.album.isEmpty ? nil : np.album
+            year = nil
+            genre = nil
+            sampleRate = nil
+            isPlaying = np.isPlaying
+            if let pos = appleMusic.playback {
+                currentTime = pos.elapsed
+                duration = pos.duration
+            }
+            isShuffled = (np.shuffleMode ?? 0) != 0
+            repeatMode = (np.repeatMode ?? 0) == 1 ? .one : ((np.repeatMode ?? 0) == 2 ? .all : .off)
+            return
+        }
         isLoading = player.isLoading
         title = player.currentTrack?.title ?? "Not Playing"
         artist = player.currentTrack?.artistLine

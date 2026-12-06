@@ -180,6 +180,22 @@ final class AppleMusicHost: ObservableObject {
         }
     }
 
+    /// iPad 화면(전체 플레이어)에서 직접 조작할 때 쓴다.
+    func uiSeek(to t: Double) {
+        MPMusicPlayerController.systemMusicPlayer.currentPlaybackTime = t
+        sendPosition()
+    }
+    func uiToggleShuffle() {
+        let sp = MPMusicPlayerController.systemMusicPlayer
+        sp.shuffleMode = (sp.shuffleMode == .off) ? .songs : .off
+        sendEnrichedNowPlaying()
+    }
+    func uiCycleRepeat() {
+        let sp = MPMusicPlayerController.systemMusicPlayer
+        sp.repeatMode = Self.nextRepeat(sp.repeatMode)
+        sendEnrichedNowPlaying()
+    }
+
     func fileEngineDidStart() {
         appleMusicActive = false
         let sp = MPMusicPlayerController.systemMusicPlayer
