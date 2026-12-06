@@ -13,6 +13,9 @@ struct PlayerView: View {
     var onShowQueue: (() -> Void)? = nil
     /// 시트가 아니라 화면 안에 겹쳐 보일 때(iPad/Mac) 닫는 동작. 없으면 시트를 닫는다.
     var onClose: (() -> Void)? = nil
+    /// "앨범" 버튼: 지금 곡이 든 폴더를 보관함에서 연다(파일 재생일 때)
+    var onLocate: ((Track) -> Void)? = nil
+    @EnvironmentObject private var remoteServer: RemoteControlServer
     private func close() { if let onClose { onClose() } else { dismiss() } }
 
     @State private var isLoading = false
@@ -41,6 +44,8 @@ struct PlayerView: View {
     /// Whether the Apple Music Catalog details panel is expanded.
     @State private var detailsExpanded = false
     @State private var lyricsExpanded = true
+    /// 하단 "가사" 버튼이 가사 영역으로 스크롤하는 데 쓴다
+    @State private var scrollToLyrics = 0
 
     /// Apple Music 이 재생 중이면 그 곡을 보여주고 조작한다.
     private var amNow: NowPlayingMessage? { appleMusic.appleMusicActive ? appleMusic.nowPlaying : nil }
@@ -146,17 +151,19 @@ struct PlayerView: View {
     // MARK: - Now Playing (left)
 
     private var nowPlayingColumn: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(spacing: 18) {
                 artworkView
                 infoRow
                 scrubber
                 transportControls
+                bottomRow(proxy)
                 outputRow
                     .padding(10)
                     .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 catalogSummary
-                lyricsPanel
+                lyricsPanel.id("lyrics")
                 catalogDetails
                 appleMusicExtras
             }
@@ -165,6 +172,87 @@ struct PlayerView: View {
             .padding(.top, 4)
             .padding(.bottom, 12)
         }
+        }
+    }
+
+    // MARK: - 하단 줄: 가사 · 앨범 · 연결 상태 · 대기열 (리모컨의 재생 화면과 같은 구성)
+
+    private var hasLyrics: Bool {
+        amNow == nil && !(player.currentCatalogInfo?.lyrics?.isEmpty ?? true)
+    }
+
+    private func bottomRow(_ proxy: ScrollViewProxy) -> some View {
+        HStack {
+            Spacer()
+            bottomButton("quote.bubble", "가사", enabled: hasLyrics) {
+                lyricsExpanded = true
+                withAnimation { proxy.scrollTo("lyrics", anchor: .top) }
+            }
+            Spacer()
+            bottomButton("square.stack", "앨범", enabled: amNow == nil && player.currentTrack != nil && onLocate != nil) {
+                if let track = player.currentTrack {
+                    close()
+                    onLocate?(track)
+                }
+            }
+            Spacer()
+            connectionMenu
+            Spacer()
+            bottomButton("list.bullet", "대기열", enabled: onShowQueue != nil) {
+                close()
+                onShowQueue?()
+            }
+            Spacer()
+        }
+        .padding(.top, 2)
+    }
+
+    private func bottomButton(_ icon: String, _ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.tap()
+            action()
+        } label: {
+            VStack(spacing: 2) {
+                Image(systemName: icon).font(.system(size: 20))
+                Text(label).font(.system(size: 9, weight: .semibold))
+            }
+            .frame(minWidth: 44, minHeight: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(enabled ? Color.primary.opacity(0.85) : Color.secondary.opacity(0.4))
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
+
+    /// 연결 상태: 출력 사양과 리모컨(아이폰) 연결을 한눈에 본다.
+    private var connectionMenu: some View {
+        let remotes = remoteServer.connectedRemoteCount
+        let amLinked = appleMusic.multipeer.isConnected
+        let linked = remotes > 0 || amLinked
+        return Menu {
+            if let rate = player.outputSampleRate {
+                Text("출력: \(AudioFormatReader.formatSampleRate(rate))")
+            }
+            if let route = player.outputRoute {
+                Text("경로: \(route.name)")
+            }
+            Divider()
+            Text(remoteServer.isListening ? "리모컨 대기 중(파일)" : "리모컨 대기 안 함(파일)")
+            Text("연결된 리모컨(파일): \(remotes)대")
+            Text(amLinked
+                 ? "Apple Music 리모컨 연결됨" + (appleMusic.multipeer.transportName.isEmpty ? "" : " · \(appleMusic.multipeer.transportName)")
+                 : "Apple Music 리모컨: \(appleMusic.multipeer.statusDetail)")
+        } label: {
+            VStack(spacing: 2) {
+                Image(systemName: linked ? "hifispeaker.2.fill" : "hifispeaker").font(.system(size: 20))
+                Text(player.outputSampleRate.map { AudioFormatReader.formatSampleRate($0) } ?? (linked ? "연결" : "미연결"))
+                    .font(.system(size: 9, weight: .semibold))
+            }
+            .frame(minWidth: 44, minHeight: 40)
+            .foregroundStyle(linked ? Color.accentColor : Color.secondary)
+        }
+        .accessibilityLabel("연결 상태")
     }
 
     // MARK: - Apple Music Catalog details
