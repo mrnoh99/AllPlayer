@@ -285,6 +285,14 @@ final class DSDLivePlayback: PlaybackBackend {
     let renderer: DSDLiveRenderer
     private let engine = AVAudioEngine()
     private var sourceNode: AVAudioSourceNode?
+    /// The rate the audio engine's output actually runs at (nil while the engine isn't running).
+    /// `AVAudioSession.sampleRate` can keep reporting an older value (e.g. 44.1 kHz) while the engine already
+    /// runs at the DAC's rate, so the on-screen "output" figure is read from here during live playback.
+    var hardwareSampleRate: Double? {
+        guard engine.isRunning else { return nil }
+        let rate = engine.outputNode.outputFormat(forBus: 0).sampleRate
+        return rate > 0 ? rate : nil
+    }
 
     private let producerLock = NSLock()
     private var stopRequested = false
