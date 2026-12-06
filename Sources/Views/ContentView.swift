@@ -176,8 +176,8 @@ struct ContentView: View {
                 Label {
                     HStack {
                         Text("Queue")
-                        if !player.queue.isEmpty {
-                            Text("\(player.queue.count)")
+                        if player.queue.count + remoteServer.chain.count > 0 {
+                            Text("\(player.queue.count + remoteServer.chain.count)")
                                 .foregroundStyle(.secondary)
                         }
                     }

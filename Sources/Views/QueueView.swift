@@ -7,6 +7,8 @@ import SwiftUI
 struct QueueView: View {
     @EnvironmentObject private var player: AudioPlayer
     @EnvironmentObject private var playlists: PlaylistManager
+    @EnvironmentObject private var remoteServer: RemoteControlServer
+    @EnvironmentObject private var appleMusic: AppleMusicHost
     /// Reveals a track's file in the browser (jumps to its source).
     var onLocate: ((Track) -> Void)? = nil
 
@@ -17,7 +19,9 @@ struct QueueView: View {
 
     var body: some View {
         List {
+            appleMusicSection
             queueSection
+            chainSection
         }
         .listStyle(.plain)
         .environment(\.editMode, $editMode)
@@ -37,7 +41,7 @@ struct QueueView: View {
         Section {
             if queueExpanded {
                 if player.queue.isEmpty {
-                    Text("Queue is empty")
+                    Text(appleMusic.appleMusicActive || !remoteServer.chain.isEmpty ? "파일 대기열이 비어 있습니다" : "Queue is empty")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 } else {
@@ -81,6 +85,83 @@ struct QueueView: View {
                 }
                 .buttonStyle(.borderless)
                 .font(.subheadline)
+            }
+        }
+    }
+
+    // MARK: - Apple Music (지금 재생 중이면 그 곡과 남은 곡)
+
+    @ViewBuilder
+    private var appleMusicSection: some View {
+        if let am = appleMusic.uiCurrentAndUpcoming() {
+            Section {
+                musicRow(am.current.title, am.current.artist, isCurrent: true)
+                ForEach(Array(am.upcoming.enumerated()), id: \.offset) { _, e in
+                    musicRow(e.title, e.artist, isCurrent: false)
+                }
+            } header: {
+                Text("Apple Music 재생 중 (\(am.upcoming.count + 1)곡)").font(.headline).textCase(nil)
+            }
+        }
+    }
+
+    private func musicRow(_ title: String, _ artist: String?, isCurrent: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: isCurrent ? (appleMusic.nowPlaying?.isPlaying == true ? "speaker.wave.2.fill" : "pause.fill") : "music.note")
+                .font(.caption)
+                .foregroundStyle(isCurrent ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .frame(width: 26)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).lineLimit(1)
+                if let artist { Text(artist).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            Spacer(minLength: 0)
+        }
+        .listRowBackground(isCurrent ? Color.accentColor.opacity(0.18) : nil)
+    }
+
+    // MARK: - 이어서 재생 예정 (현재 엔진의 대기열이 끝나면 이어질 곡 — 파일/Apple Music 섞임)
+
+    @ViewBuilder
+    private var chainSection: some View {
+        let items = remoteServer.chain
+        if !items.isEmpty {
+            Section {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    HStack(spacing: 6) {
+                        Button {
+                            Task { @MainActor in remoteServer.chainPlay(id: item.id, fromHere: true) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.file?.title ?? item.music?.title ?? "").lineLimit(1)
+                                Text(item.file != nil ? "파일" : (item.music?.artist ?? "Apple Music"))
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        QueueRowMenu(
+                            onPlayNow: { remoteServer.chainPlay(id: item.id, fromHere: false) },
+                            onMoveUp: index > 0 ? { remoteServer.chainMove(id: item.id, to: index - 1) } : nil,
+                            onMoveDown: index < items.count - 1 ? { remoteServer.chainMove(id: item.id, to: index + 1) } : nil,
+                            onRemove: { remoteServer.chainRemove([item.id]) }
+                        )
+                    }
+                }
+                .onDelete { offsets in
+                    remoteServer.chainRemove(Set(offsets.compactMap { items.indices.contains($0) ? items[$0].id : nil }))
+                }
+            } header: {
+                HStack {
+                    Text("이어서 재생 예정 (\(items.count)곡)").font(.headline).textCase(nil)
+                    Spacer()
+                    Button(role: .destructive) { remoteServer.chainClear() } label: {
+                        Label("Clear", systemImage: "trash")
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                }
             }
         }
     }
