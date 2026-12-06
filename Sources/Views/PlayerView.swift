@@ -48,20 +48,25 @@ struct PlayerView: View {
     var body: some View {
         GeometryReader { geo in
             VStack(spacing: 0) {
-                Capsule()
-                    .fill(Color.secondary.opacity(0.4))
-                    .frame(width: 40, height: 5)
-                    .padding(.top, 8)
+                if onClose == nil {   // 시트일 때만 끌어내리는 손잡이를 보인다
+                    Capsule()
+                        .fill(Color.secondary.opacity(0.4))
+                        .frame(width: 40, height: 5)
+                        .padding(.top, 8)
+                }
 
                 if isWide, amNow == nil {
-                    HStack(alignment: .top, spacing: 24) {
+                    HStack(alignment: .top, spacing: 28) {
+                        // 화면을 3등분: 왼쪽 사이드바 · 가운데 재생 상세 · 오른쪽 재생 목록
                         nowPlayingColumn
-                            .frame(width: 340)
-                        Divider()
-                        queueColumn
                             .frame(maxWidth: .infinity)
+                        queueColumn
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .padding(18)
+                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                     }
-                    .padding()
+                    .padding(.horizontal, 32)
+                    .padding(.vertical, 24)
                 } else {
                     nowPlayingColumn
                         .padding()
@@ -71,6 +76,7 @@ struct PlayerView: View {
             .onAppear { isWide = geo.size.width > 680 }
             .onChange(of: geo.size.width) { _, width in isWide = width > 680 }
         }
+        .background { ambientBackground }
         // An always-present close control: Mac Catalyst sheets don't swipe to
         // dismiss and show no drag indicator, so without this the full player
         // can't be closed. Esc / ⌘W also dismiss it.
@@ -112,6 +118,31 @@ struct PlayerView: View {
         }
     }
 
+    // MARK: - Ambient background
+
+    private var ambientImage: UIImage? {
+        if let np = amNow, let data = np.artworkJPEG { return UIImage(data: data) }
+        if amNow == nil, let track = player.currentTrack { return artwork.image(for: track) }
+        return nil
+    }
+
+    /// 앨범 커버를 크게 흐려 깔아 화면에 색감을 준다(커버가 없으면 기본 배경).
+    private var ambientBackground: some View {
+        ZStack {
+            Color(.systemBackground)
+            if let image = ambientImage {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .blur(radius: 80)
+                    .opacity(0.4)
+                    .scaleEffect(1.3)
+            }
+        }
+        .ignoresSafeArea()
+        .clipped()
+    }
+
     // MARK: - Now Playing (left)
 
     private var nowPlayingColumn: some View {
@@ -122,6 +153,8 @@ struct PlayerView: View {
                 scrubber
                 transportControls
                 outputRow
+                    .padding(10)
+                    .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 catalogSummary
                 lyricsPanel
                 catalogDetails
@@ -329,9 +362,9 @@ struct PlayerView: View {
             }
         }
         .aspectRatio(1, contentMode: .fit)
-        .frame(maxWidth: 300, maxHeight: 300)
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
+        .frame(maxWidth: 380, maxHeight: 380)
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .shadow(color: .black.opacity(0.3), radius: 22, y: 10)
     }
 
     private var infoRow: some View {
@@ -341,7 +374,7 @@ struct PlayerView: View {
                     ProgressView()
                 } else {
                     Text(title)
-                        .font(.title3.weight(.semibold))
+                        .font(.title2.weight(.bold))
                         .lineLimit(1)
                 }
                 Text(subtitleText)
@@ -609,6 +642,24 @@ struct PlayerView: View {
             }
             .padding(.horizontal, 4)
 
+            // 지금 재생 중인 곡을 목록 맨 위에 고정해 보여준다.
+            if let current = player.currentTrack {
+                HStack(spacing: 10) {
+                    queueArtwork(current)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(current.title).font(.body.weight(.semibold)).lineLimit(1)
+                        if let line = current.artistLine ?? current.album {
+                            Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
+                        .foregroundStyle(Color.accentColor)
+                }
+                .padding(10)
+                .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+
             if upcoming.isEmpty {
                 VStack {
                     Spacer()
@@ -655,6 +706,7 @@ struct PlayerView: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
         }
     }
