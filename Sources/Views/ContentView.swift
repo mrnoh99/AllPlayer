@@ -259,7 +259,7 @@ struct ContentView: View {
                 Toggle(isOn: $player.bitPerfectMode) {
                     Label("Bit-Perfect Mode", systemImage: "waveform")
                 }
-                Text("Locks FWPlayer's volume at 100% so samples reach your DAC unaltered; remote volume changes are ignored. Set the listening level on your DAC or amp, and keep the device volume at maximum.")
+                Text("Locks AllPlayer's volume at 100% so samples reach your DAC unaltered; remote volume changes are ignored. Set the listening level on your DAC or amp, and keep the device volume at maximum.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Toggle(isOn: $player.liveDSD) {
@@ -342,7 +342,7 @@ struct ContentView: View {
                 Toggle(isOn: $player.backgroundRemoteEnabled) {
                     Label("Stay on in background", systemImage: "wifi")
                 }
-                Text("Keeps FWPlayer reachable by the remote with the screen off, so playback can be controlled without waking this device. Uses more battery.")
+                Text("Keeps AllPlayer reachable by the remote with the screen off, so playback can be controlled without waking this device. Uses more battery.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -388,7 +388,7 @@ struct ContentView: View {
         }
         .scrollContentBackground(.hidden)
         .background(sidebarGlass)
-        .navigationTitle("FWPlayer")
+        .navigationTitle("AllPlayer")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Menu {

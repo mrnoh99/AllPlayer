@@ -45,7 +45,7 @@ struct LibrarySearchView: View {
             EmptyStateView(
                 title: "Search Your Library",
                 systemImage: "magnifyingglass",
-                message: "Type part of an artist, album or track name. It searches the folders FWPlayer has already scanned — after adding a folder or server, wait for the scan (the spinner in the sidebar) to finish."
+                message: "Type part of an artist, album or track name. It searches the folders AllPlayer has already scanned — after adding a folder or server, wait for the scan (the spinner in the sidebar) to finish."
             )
         } else if groups.isEmpty {
             if searching {
