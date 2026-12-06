@@ -80,6 +80,9 @@ final class AudioPlayer: NSObject, ObservableObject {
         return queue[i]
     }
 
+    /// Called when the queue plays out (repeat off). Used to hand over to Apple Music.
+    var onQueueFinished: (() -> Void)?
+
     /// When set, next/previous follow the live playlist order.
     @Published private(set) var activePlaylistID: UUID?
 
@@ -731,6 +734,7 @@ final class AudioPlayer: NSObject, ObservableObject {
                 isPlaying = false
                 ticker?.cancel()
                 updateNowPlaying()
+                onQueueFinished?()
             }
         }
     }

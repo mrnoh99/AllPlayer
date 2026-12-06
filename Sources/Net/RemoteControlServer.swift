@@ -7,6 +7,8 @@ import Network
 @MainActor
 final class RemoteControlServer: ObservableObject {
     private unowned let player: AudioPlayer
+    /// Apple Music 대기열이 끝나면 이어서 재생할 파일 곡(리모컨이 예약). 한 번 쓰면 비운다.
+    private var pendingAfterAppleMusic: [Track]?
     private unowned let registry: SourceRegistry
     private unowned let playlists: PlaylistManager
     private unowned let artwork: ArtworkStore
@@ -90,6 +92,13 @@ final class RemoteControlServer: ObservableObject {
     private func disconnectAll() {
         for client in clients.values { client.link.cancel() }
         clients.removeAll()
+    }
+
+    /// Apple Music 재생이 끝났을 때 AppleMusicHost 가 부른다. 예약이 있으면 파일 재생을 시작한다.
+    func appleMusicQueueFinished() {
+        guard let tracks = pendingAfterAppleMusic, !tracks.isEmpty else { return }
+        pendingAfterAppleMusic = nil
+        player.play(tracks: tracks, startAt: 0)
     }
 
     func start() {
@@ -390,6 +399,9 @@ final class RemoteControlServer: ObservableObject {
             guard !queue.isEmpty, queue.indices.contains(startAt) else { return }
             let playlistUUID = playlistID.flatMap { UUID(uuidString: $0) }
             player.play(tracks: queue, startAt: startAt, fromPlaylist: playlistUUID)
+
+        case .chainAfterAppleMusic(let tracks):
+            pendingAfterAppleMusic = tracks.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }
 
         case .enqueue(let tracks):
             let queue = tracks.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }
