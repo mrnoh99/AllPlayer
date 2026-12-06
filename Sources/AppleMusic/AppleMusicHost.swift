@@ -183,6 +183,17 @@ final class AppleMusicHost: ObservableObject {
         }
     }
 
+    /// iPad 화면: 지금 곡의 즐겨찾기 상태(없으면 조회)와 토글
+    func uiIsFavorite(_ storeID: String) -> Bool { favorites[storeID] ?? false }
+    func uiRefreshFavorite(_ storeID: String) {
+        if favorites[storeID] == nil { performRequestFavorite(storeID: storeID) }
+    }
+    func uiToggleFavorite(storeID: String, title: String?) {
+        let wanted = !(favorites[storeID] ?? false)
+        favorites[storeID] = wanted   // 낙관적 반영 (실패하면 결과로 되돌아온다)
+        performSetFavorite(FavoriteRequest(storeID: storeID, loved: wanted, title: title), wanted: wanted)
+    }
+
     /// iPad 화면(전체 플레이어)에서 직접 조작할 때 쓴다.
     func uiSeek(to t: Double) {
         MPMusicPlayerController.systemMusicPlayer.currentPlaybackTime = t
