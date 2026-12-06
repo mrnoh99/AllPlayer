@@ -125,6 +125,7 @@ struct PlayerView: View {
                 catalogSummary
                 lyricsPanel
                 catalogDetails
+                appleMusicExtras
             }
             .frame(maxWidth: 480)
             .frame(maxWidth: .infinity)
@@ -219,6 +220,56 @@ struct PlayerView: View {
     }
 
     @ViewBuilder
+    /// Apple Music 재생 중: 곡 상세(카탈로그 정보)·음질·가사. PhoneToPad 의 아이패드 플레이어와 같은 정보.
+    private var appleMusicExtras: some View {
+        if let np = amNow {
+            let c = np.catalog
+            let rows: [(String, String?)] = [
+                ("앨범", c?.albumTitle ?? (np.album.isEmpty ? nil : np.album)),
+                ("아티스트", np.artist.isEmpty ? nil : np.artist),
+                ("작곡가", c?.composerName ?? np.composer),
+                ("작품", c?.workName),
+                ("악장", c?.movementName),
+                ("장르", (c?.genres ?? []).isEmpty ? nil : c?.genres?.joined(separator: ", ")),
+                ("발매일", c?.releaseDate ?? np.releaseDate),
+                ("트랙", c?.trackNumber.map { String($0) }),
+                ("음질", c?.qualityText),
+            ]
+            let shown = rows.filter { !($0.1 ?? "").isEmpty }
+            if !shown.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(shown.enumerated()), id: \.offset) { _, row in
+                        detailRow(LocalizedStringKey(row.0), row.1)
+                    }
+                    if let src = c?.source {
+                        Label("via \(src)", systemImage: "music.note.house")
+                            .font(.caption2).foregroundStyle(.tertiary)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+            }
+            let outputs = np.outputLines
+            if !outputs.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(outputs, id: \.self) { Text($0).font(.caption2).foregroundStyle(.secondary) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let lyrics = np.lyrics, !lyrics.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("가사").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(lyrics).font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+            }
+        }
+    }
+
+    @ViewBuilder
     private func detailRow(_ label: LocalizedStringKey, _ value: String?) -> some View {
         if let value, !value.isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -308,6 +359,17 @@ struct PlayerView: View {
             }
             Spacer(minLength: 8)
 
+            if let np = amNow, let sid = np.storeID, !sid.isEmpty {
+                let loved = appleMusic.uiIsFavorite(sid)
+                Button { Haptics.tap(); appleMusic.uiToggleFavorite(storeID: sid, title: np.title) } label: {
+                    Image(systemName: loved ? "star.fill" : "star")
+                        .font(.title3)
+                        .foregroundStyle(loved ? Color.yellow : .secondary)
+                }
+                .buttonStyle(.plain)
+                .onAppear { appleMusic.uiRefreshFavorite(sid) }
+                .onChange(of: sid) { _, new in appleMusic.uiRefreshFavorite(new) }
+            }
             if let track = player.currentTrack, amNow == nil {
                 Button {
                     playlists.toggleFavorite(track)
