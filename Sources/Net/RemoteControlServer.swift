@@ -35,6 +35,8 @@ final class RemoteControlServer: ObservableObject {
 
     private var listener: NWListener?
     private var clients: [ObjectIdentifier: Client] = [:]
+    /// 지금 연결된 리모컨 수(화면 표시용)
+    var connectedRemoteCount: Int { clients.count }
     private var cancellables = Set<AnyCancellable>()
     private let queue = DispatchQueue(label: "com.mrnoh99.allplayer.remote.server")
     private let deviceName: String

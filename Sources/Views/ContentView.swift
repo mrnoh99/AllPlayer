@@ -71,7 +71,7 @@ struct ContentView: View {
                     // iPad/Mac: 전체 플레이어는 왼쪽 사이드바를 가리지 않도록 상세 영역 위에만 겹쳐 보인다.
                     .overlay {
                         if showingPlayer, horizontalSizeClass == .regular {
-                            PlayerView(onShowQueue: showQueue, onClose: { showingPlayer = false })
+                            PlayerView(onShowQueue: showQueue, onClose: { showingPlayer = false }, onLocate: locate)
                                 .environmentObject(player)
                                 .environmentObject(artwork)
                                 .environmentObject(playlists)
@@ -114,7 +114,7 @@ struct ContentView: View {
         // swipe-down sheet.
         .modifier(PlayerPresentation(isPresented: $showingPlayer,
                                      fullScreen: horizontalSizeClass == .regular) {
-            PlayerView(onShowQueue: showQueue)
+            PlayerView(onShowQueue: showQueue, onLocate: locate)
                 .environmentObject(player)
                 .environmentObject(artwork)
                 .environmentObject(playlists)
