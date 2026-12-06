@@ -57,8 +57,9 @@ struct PlayerView: View {
 
                 if isWide, amNow == nil {
                     HStack(alignment: .top, spacing: 28) {
+                        // 화면을 3등분: 왼쪽 사이드바 · 가운데 재생 상세 · 오른쪽 재생 목록
                         nowPlayingColumn
-                            .frame(width: 400)
+                            .frame(maxWidth: .infinity)
                         queueColumn
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(18)
@@ -640,6 +641,24 @@ struct PlayerView: View {
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 4)
+
+            // 지금 재생 중인 곡을 목록 맨 위에 고정해 보여준다.
+            if let current = player.currentTrack {
+                HStack(spacing: 10) {
+                    queueArtwork(current)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(current.title).font(.body.weight(.semibold)).lineLimit(1)
+                        if let line = current.artistLine ?? current.album {
+                            Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
+                        .foregroundStyle(Color.accentColor)
+                }
+                .padding(10)
+                .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
 
             if upcoming.isEmpty {
                 VStack {
