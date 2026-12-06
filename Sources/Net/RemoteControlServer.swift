@@ -401,7 +401,10 @@ final class RemoteControlServer: ObservableObject {
             player.play(tracks: queue, startAt: startAt, fromPlaylist: playlistUUID)
 
         case .chainAfterAppleMusic(let tracks):
-            pendingAfterAppleMusic = tracks.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }
+            // 리모컨이 가진 '이어서 재생 예정' 목록 전체로 바꾼다(비어 있으면 예약 취소)
+            pendingAfterAppleMusic = tracks.isEmpty
+                ? nil
+                : tracks.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }
 
         case .enqueue(let tracks):
             let queue = tracks.map { Track(sourceID: $0.sourceID, path: $0.path, title: $0.title) }

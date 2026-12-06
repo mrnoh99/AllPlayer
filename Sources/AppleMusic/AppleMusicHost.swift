@@ -287,6 +287,7 @@ final class AppleMusicHost: ObservableObject {
             guard let req = cmd.play else { return }
             library.play(req)
         case .chainAfterFiles:
+            // 리모컨이 가진 '이어서 재생 예정' 목록 전체로 바꾼다(play 가 없으면 예약 취소)
             pendingAfterFiles = cmd.play
         case .enqueueNext, .enqueueLater:
             guard let e = cmd.enqueue else { return }
