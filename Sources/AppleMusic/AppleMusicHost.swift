@@ -169,6 +169,11 @@ final class AppleMusicHost: ObservableObject {
         RemoteChainMusic(id: e.id, title: e.title, artist: e.artist, storeID: e.storeID)
     }
 
+    /// 대기열 화면용: 지금 곡과 뒤에 남은 곡(읽기만 한다)
+    func uiCurrentAndUpcoming() -> (current: QueueEntry, upcoming: [QueueEntry])? {
+        appleMusicActive ? library.currentAndUpcoming() : nil
+    }
+
     /// Apple Music 에 듣던(또는 일시정지한) 곡이 있는가
     func chainHasCurrent() -> Bool { MPMusicPlayerController.systemMusicPlayer.nowPlayingItem != nil }
 

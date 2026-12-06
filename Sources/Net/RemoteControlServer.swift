@@ -8,7 +8,7 @@ import Network
 final class RemoteControlServer: ObservableObject {
     unowned let player: AudioPlayer
     /// 지금 엔진의 대기열이 끝나면 차례로 재생할 곡들. 아이패드가 소유한다(리모컨은 보여 주고 편집 명령만 보낸다).
-    var chain: [RemoteChainItem] = []
+    @Published var chain: [RemoteChainItem] = []
     /// 방금 시작한 엔진(앱 상태가 따라오기 전의 짧은 구간 동안 쓰는 힌트)
     var engineHint: (engine: ChainEngine, at: Date)?
     /// Apple Music 구간을 재생하는 동작(AllPlayerApp 이 연결)
@@ -463,8 +463,7 @@ final class RemoteControlServer: ObservableObject {
             chainMove(id: id, to: toIndex)
 
         case .chainClear:
-            chain.removeAll()
-            broadcastChain()
+            chainClear()
 
         case .chainPlay(let id, let fromHere):
             chainPlay(id: id, fromHere: fromHere)
@@ -940,6 +939,11 @@ extension RemoteControlServer {
             chain.insert(contentsOf: tail + stash, at: 0)
             startRun(run)
         }
+        broadcastChain()
+    }
+
+    func chainClear() {
+        chain.removeAll()
         broadcastChain()
     }
 
