@@ -69,6 +69,14 @@ final class LANTransport {
         if wasReady { onClosed?() }
     }
 
+    /// 플레이어: 이미 맺은 리모컨 연결은 그대로 두고 광고(listener)만 새로 올린다.
+    /// 백그라운드에서 돌아올 때 살아 있는 연결까지 끊으면 리모컨이 다시 붙을 때까지 몇 초~수십 초 끊겨 보인다.
+    func refreshListenerOnly() {
+        guard role == .player else { return }
+        listener?.cancel(); listener = nil
+        startListening()
+    }
+
     /// 다시 검색: 연결과 탐색을 새로 시작
     func restart() {
         guard role != .unset else { return }
