@@ -51,6 +51,7 @@ struct AllPlayerApp: App {
                     appleMusic.onAppleMusicQueueFinished = { [weak remoteServer] in remoteServer?.chainEngineFinished() }
                     appleMusic.chainPending = { [weak remoteServer] in remoteServer?.hasChainRuns ?? false }
                     remoteServer.playMusicRun = { [weak appleMusic] songs in appleMusic?.playChainedMusic(songs) }
+                    appleMusic.healExtra = { [weak remoteServer] in remoteServer?.refreshListenerAfterBackground(force: false) }
                     appleMusic.start()
                 }
                 .onReceive(player.$isPlaying.removeDuplicates()) { playing in
@@ -63,7 +64,9 @@ struct AllPlayerApp: App {
                         appleMusic.setBackground(true)
                     case .active:
                         appleMusic.setBackground(false)
-                        appleMusic.onBecomeActive(awayFor: backgroundedAt.map { Date().timeIntervalSince($0) } ?? 0)
+                        let away = backgroundedAt.map { Date().timeIntervalSince($0) } ?? 0
+                        appleMusic.onBecomeActive(awayFor: away)
+                        remoteServer.refreshListenerAfterBackground(force: away > 3)
                         backgroundedAt = nil
                     default:
                         break
