@@ -1592,10 +1592,15 @@ final class AudioPlayer: NSObject, ObservableObject {
 
     private func startTicker() {
         ticker?.cancel()
+        var tick = 0
         ticker = Timer.publish(every: 0.5, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
                 guard let self, let player = self.player else { return }
+                // 백그라운드(화면이 안 보임)에서는 화면을 다시 그릴 일이 없다. 0.5초마다 값을 바꾸면 SwiftUI 가 계속 갱신을
+                // 계산해 CPU 를 쓰고, iOS 가 백그라운드 CPU 한도 초과로 앱을 종료한다. 4초에 한 번만 갱신한다.
+                tick += 1
+                if self.isInBackground, tick % 8 != 0 { self.checkGapless(); return }
                 self.currentTime = max(0, player.currentTime - self.timeOffset)
                 self.checkGapless()
             }

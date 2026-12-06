@@ -20,7 +20,6 @@ struct ContentView: View {
     @EnvironmentObject private var playlists: PlaylistManager
     @EnvironmentObject private var artwork: ArtworkStore
     @EnvironmentObject private var remoteServer: RemoteControlServer
-    @EnvironmentObject private var appleMusic: AppleMusicHost
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var selection: SidebarSelection?
@@ -76,7 +75,6 @@ struct ContentView: View {
                                 .environmentObject(player)
                                 .environmentObject(artwork)
                                 .environmentObject(playlists)
-                                .environmentObject(appleMusic)
                                 .background(Color(.systemBackground).ignoresSafeArea())
                                 .transition(.move(edge: .bottom))
                         }
@@ -120,7 +118,6 @@ struct ContentView: View {
                 .environmentObject(player)
                 .environmentObject(artwork)
                 .environmentObject(playlists)
-                .environmentObject(appleMusic)
         })
         .alert("New Playlist", isPresented: $showingNewPlaylist) {
             TextField("Playlist name", text: $newPlaylistName)
@@ -149,14 +146,10 @@ struct ContentView: View {
     /// The floating Now Playing bar, shown when something is loaded.
     @ViewBuilder
     private var nowPlayingBar: some View {
-        if player.currentTrack != nil || appleMusic.appleMusicActive {
-            NowPlayingBar(
-                onTap: { showingPlayer = true },
-                onShowQueue: showQueue
-            )
+        // Apple Music 상태는 작은 하위 뷰가 따로 지켜본다 — ContentView 전체가 1초마다 다시 그려지지 않게 한다.
+        NowPlayingBarSlot(onTap: { showingPlayer = true }, onShowQueue: showQueue)
             // The remote opened its Now Playing screen: bring ours up too.
             .onChange(of: player.showPlayerRequest) { _, _ in showingPlayer = true }
-        }
     }
 
     private func showQueue() {
@@ -652,6 +645,21 @@ private struct PlaylistSidebarRow: View {
                     Label("Delete Playlist", systemImage: "trash")
                 }
             }
+        }
+    }
+}
+
+
+/// 하단 재생 바를 보일지 정하는 작은 뷰. Apple Music 의 초당 갱신을 이 뷰만 받는다.
+private struct NowPlayingBarSlot: View {
+    @EnvironmentObject private var player: AudioPlayer
+    @EnvironmentObject private var appleMusic: AppleMusicHost
+    var onTap: () -> Void
+    var onShowQueue: () -> Void
+
+    var body: some View {
+        if player.currentTrack != nil || appleMusic.appleMusicActive {
+            NowPlayingBar(onTap: onTap, onShowQueue: onShowQueue)
         }
     }
 }
