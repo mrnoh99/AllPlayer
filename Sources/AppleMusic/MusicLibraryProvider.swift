@@ -842,12 +842,6 @@ final class MusicLibraryProvider {
     /// 연속 탭 시 이전 재생 요청의 완료 처리를 무시하기 위한 세대 번호
     private var playGeneration = 0
 
-    /// 메인 스레드에서 호출. 큐를 바꾸고 재생을 시작한다. 성공 여부 반환.
-    ///
-    /// systemMusicPlayer 는 setQueue 직후의 `nowPlayingItem` 지정이나 `startItemID` 를 무시하고 첫 곡부터
-    /// 재생하는 경우가 있다. 그래서 시작 곡을 큐 디스크립터에 넣고 `prepareToPlay` 완료를 기다린 뒤,
-    /// 실제로 고른 곡이 준비됐는지 확인하고 아니면 보정한 다음 재생한다.
-    @discardableResult
     /// 파일 재생이 끝나기 직전에 미리 맞춰 둔 Apple Music 대기열(소리는 내지 않는다). 곡 목록이 같은 재생 요청이 오면 그대로 쓴다.
     private var preparedEntries: [QueueEntry]?
 
@@ -867,6 +861,12 @@ final class MusicLibraryProvider {
         }
     }
 
+    /// 메인 스레드에서 호출. 큐를 바꾸고 재생을 시작한다. 성공 여부 반환.
+    ///
+    /// systemMusicPlayer 는 setQueue 직후의 `nowPlayingItem` 지정이나 `startItemID` 를 무시하고 첫 곡부터
+    /// 재생하는 경우가 있다. 그래서 시작 곡을 큐 디스크립터에 넣고 `prepareToPlay` 완료를 기다린 뒤,
+    /// 실제로 고른 곡이 준비됐는지 확인하고 아니면 보정한 다음 재생한다.
+    @discardableResult
     func play(_ request: PlayLibraryRequest) -> Bool {
         guard MPMediaLibrary.authorizationStatus() == .authorized else { return false }
         dirtyAnchorID = nil   // 새로 재생을 시작하면 보류 중이던 대기열 편집은 필요 없다
