@@ -289,11 +289,8 @@ final class AudioPlayer: NSObject, ObservableObject {
         self.registry = registry
         self.playlists = playlists
         self.artwork = artwork
-        if UserDefaults.standard.object(forKey: Self.backgroundRemoteKey) == nil {
-            self.backgroundRemoteEnabled = true
-        } else {
-            self.backgroundRemoteEnabled = UserDefaults.standard.bool(forKey: Self.backgroundRemoteKey)
-        }
+        // 리모컨이 늘 닿도록 백그라운드 유지는 항상 켠다(이전에 꺼 둔 값도 무시한다).
+        self.backgroundRemoteEnabled = true
         self.bitPerfectMode = UserDefaults.standard.bool(forKey: Self.bitPerfectKey)
         self.autoSampleRate = UserDefaults.standard.object(forKey: Self.autoSampleRateKey) as? Bool ?? true
         self.onlineLyrics = UserDefaults.standard.object(forKey: Self.onlineLyricsKey) as? Bool ?? true
@@ -1800,7 +1797,7 @@ final class BackgroundAudioKeepAlive {
             try? session.setActive(true)
             if player == nil { player = Self.makeSilentPlayer() }
             player?.numberOfLoops = -1
-            player?.volume = 0
+            player?.volume = 1   // 데이터가 무음이라 소리는 없다. 볼륨 0 은 iOS 가 '재생 안 함'으로 보고 앱을 멈출 수 있다
             if player?.isPlaying == false { player?.play() }
             DiagnosticsLog.log("background", "keep-alive started — silent player playing=\(player?.isPlaying ?? false), session mixWithOthers=\(session.categoryOptions.contains(.mixWithOthers))")
             startHeartbeat()
@@ -1817,7 +1814,14 @@ final class BackgroundAudioKeepAlive {
         timer.schedule(deadline: .now() + 20, repeating: 20)
         timer.setEventHandler { [weak self] in
             guard let self else { return }
-            DiagnosticsLog.log("background", "heartbeat — silent player playing=\(self.player?.isPlaying ?? false)")
+            // 끼어들기·시스템 정지로 무음 재생이 멈춰 있으면 바로 되살린다(멈춘 채 두면 iOS 가 앱을 곧 멈춘다)
+            if self.player?.isPlaying == false {
+                try? AVAudioSession.sharedInstance().setActive(true)
+                if self.player?.play() != true { self.player = Self.makeSilentPlayer(); self.player?.numberOfLoops = -1; self.player?.play() }
+                DiagnosticsLog.log("background", "heartbeat — 무음 재생이 멈춰 있어 다시 켬")
+            } else {
+                DiagnosticsLog.log("background", "heartbeat — silent player playing=true")
+            }
         }
         timer.resume()
         heartbeat = timer

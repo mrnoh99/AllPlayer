@@ -339,10 +339,8 @@ struct ContentView: View {
                         .font(.caption2)
                         .foregroundStyle(.orange)
                 }
-                Toggle(isOn: $player.backgroundRemoteEnabled) {
-                    Label("Stay on in background", systemImage: "wifi")
-                }
-                Text("Keeps AllPlayer reachable by the remote with the screen off, so playback can be controlled without waking this device. Uses more battery.")
+                Label("Stay on in background", systemImage: "wifi")
+                Text("Always on: keeps AllPlayer reachable by the remote with the screen off, whether or not anything is playing. Uses more battery.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
