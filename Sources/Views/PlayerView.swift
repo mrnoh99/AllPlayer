@@ -461,10 +461,10 @@ struct PlayerView: View {
         // Apple Music 의 실제 샘플레이트는 별도 프로세스라 알 수 없어 형식 없이 이름만 보인다
         if amNow != nil { return "Apple Music" }
         guard let t = player.currentTrack else { return nil }
-        var text = AudioFormatReader.badgeText(path: t.path, sampleRate: t.sampleRate,
+        guard var text = AudioFormatReader.badgeText(path: t.path, sampleRate: t.sampleRate,
                                                dsdLabel: player.dopLabel ?? player.dsdPCMLabel,
-                                               isDoP: player.isDoPPlayback)
-        if let text, let r = player.rateReduction { text += " → " + AudioFormatReader.formatSampleRate(r.to) }
+                                               isDoP: player.isDoPPlayback) else { return nil }
+        if let r = player.rateReduction { text += " → " + AudioFormatReader.formatSampleRate(r.to) }
         return text
     }
 
