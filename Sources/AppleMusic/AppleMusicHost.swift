@@ -155,6 +155,7 @@ final class AppleMusicHost: ObservableObject {
 
     /// 예약된 구간의 Apple Music 곡들을 재생한다.
     func playChainedMusic(_ songs: [RemoteChainMusic], keepQueue: Bool = false) {
+        handoffWork?.cancel(); handoffWork = nil
         amStartedAt = Date()
         appleMusicWasPlaying = false
         let entries = songs.map { QueueEntry(id: $0.id, title: $0.title, artist: $0.artist, storeID: $0.storeID) }
@@ -266,6 +267,7 @@ final class AppleMusicHost: ObservableObject {
         amEndTicks = 0
         amLastWasLastOfQueue = false
         queueEndCheck?.cancel()
+        handoffWork?.cancel(); handoffWork = nil
     }
 
     /// Apple Music 대기열이 끝났음을 알린다. 파일 엔진이 재생·로딩 중이면 Apple Music 의 끝이 아니므로 무시한다.
@@ -545,12 +547,40 @@ final class AppleMusicHost: ObservableObject {
     private var amStartedAt = Date.distantPast
     private static let amStartGrace: TimeInterval = 6
     private var inAppleMusicStartGrace: Bool { Date().timeIntervalSince(amStartedAt) < Self.amStartGrace }
+    /// 마지막 Apple Music 곡이 끝나기 직전이면, '정지' 상태가 되길 기다리지 않고 끝나는 시각에 맞춰 바로 다음 구간(파일)으로 넘긴다.
+    /// (정지를 감지하고 2초를 더 확인하던 때는 곡 사이에 2~3초의 빈 소리가 있었다.)
+    private var handoffWork: DispatchWorkItem?
+    private func scheduleHandoffIfNearEnd(_ sp: MPMusicPlayerController) {
+        guard chainPending?() == true, !library.hasMoreAfterCurrent, handoffWork == nil,
+              let item = sp.nowPlayingItem else { return }
+        let dur = item.playbackDuration
+        let remain = dur - sp.currentPlaybackTime
+        guard dur > 0, remain > 0.2, remain < 2.5 else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.handoffWork = nil
+            let sp = MPMusicPlayerController.systemMusicPlayer
+            let rem = (sp.nowPlayingItem?.playbackDuration ?? 0) - sp.currentPlaybackTime
+            // 그 사이 사용자가 멈췄거나 되감았거나 대기열이 바뀌었으면 넘기지 않는다(기존 감지가 처리한다)
+            guard sp.playbackState == .playing, rem < 0.8,
+                  self.chainPending?() == true, !self.library.hasMoreAfterCurrent else { return }
+            self.appleMusicWasPlaying = false
+            self.queueEndCheck?.cancel()
+            sp.pause()
+            AppLog.shared.add("대기열", "Apple Music 마지막 곡 끝 임박 — 예약된 구간으로 바로 넘어감")
+            self.fireAppleMusicQueueFinished()
+        }
+        handoffWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(remain - 0.1, 0.05), execute: work)
+    }
+
     private func pollAppleMusicQueueEnd() {
         if inAppleMusicStartGrace { amEndTicks = 0; return }
         let sp = MPMusicPlayerController.systemMusicPlayer
         if sp.playbackState == .playing {
             appleMusicWasPlaying = true
             amEndTicks = 0
+            scheduleHandoffIfNearEnd(sp)
             return
         }
         guard appleMusicWasPlaying, chainPending?() == true else { amEndTicks = 0; return }
