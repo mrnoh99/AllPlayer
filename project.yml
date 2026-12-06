@@ -13,6 +13,11 @@ packages:
     url: https://github.com/kishikawakatsumi/SMBClient
     from: 0.3.1
 
+  # Marantz SACD 30n 리모컨 (하단 '리모콘' 탭) — AllPlayerRemote 와 같은 패키지/리비전
+  SACD30nKit:
+    url: https://github.com/mrnoh99/SACD30N
+    revision: e74beb07307ce289f85b3f5e9222082956a6a604   # SACD30N 의 리모컨을 바꿀 때마다 이 값을 갱신한다
+
   # OPTIONAL — third-party decoders for formats Core Audio can't play natively
   # (Ogg Vorbis / Opus). The decoder in Sources/Audio/OggAudioDecoder.swift is
   # compiled in only when the C library modules `CVorbis` and/or `COpus` are
@@ -28,7 +33,7 @@ packages:
 settings:
   base:
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "114"
+    CURRENT_PROJECT_VERSION: "115"
     SWIFT_VERSION: "5.9"
     CODE_SIGN_STYLE: Automatic
     CODE_SIGN_IDENTITY: Apple Development
@@ -47,6 +52,7 @@ targets:
       - path: Sources
     dependencies:
       - package: SMBClient
+      - package: SACD30nKit
     # Team ID comes from Config/Local.xcconfig (git-ignored) via Signing.xcconfig.
     configFiles:
       Debug: Config/Signing.xcconfig

@@ -169,6 +169,11 @@ final class AppleMusicHost: ObservableObject {
         RemoteChainMusic(id: e.id, title: e.title, artist: e.artist, storeID: e.storeID)
     }
 
+    /// 이 iPad 화면(홈·검색 등)에서 Apple Music 곡을 재생한다 — 리모컨이 보내는 playLibrary 명령과 같은 경로
+    func playLocal(_ request: PlayLibraryRequest) {
+        handle(CommandMessage(command: .playLibrary, play: request))
+    }
+
     /// 대기열 화면용: 지금 곡과 뒤에 남은 곡(읽기만 한다)
     func uiCurrentAndUpcoming() -> (current: QueueEntry, upcoming: [QueueEntry])? {
         appleMusicActive ? library.currentAndUpcoming() : nil
