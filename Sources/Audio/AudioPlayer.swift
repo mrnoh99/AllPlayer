@@ -95,8 +95,12 @@ final class AudioPlayer: NSObject, ObservableObject {
     /// Recently played tracks, most recent first (session history).
     @Published private(set) var history: [Track] = []
 
+    /// 리모컨이 예약해 둔 이어서 재생할 구간이 있는지 (파일 대기열이 끝나도 다음으로 넘어갈 곳이 있다)
+    var chainPendingProvider: (() -> Bool)?
+
     var canGoNext: Bool {
         guard let i = currentIndex, queue.indices.contains(i) else { return false }
+        if chainPendingProvider?() == true, repeatMode == .off, i + 1 >= queue.count { return true }
         return queue.count > 1
     }
 
@@ -544,6 +548,13 @@ final class AudioPlayer: NSObject, ObservableObject {
     }
 
     func next() {
+        // 대기열의 마지막 곡에서 다음으로 가려는데 예약된 구간이 있으면, 처음으로 돌아가지 않고 예약된 쪽으로 넘어간다
+        if let i = currentIndex, queue.indices.contains(i), i + 1 >= queue.count,
+           repeatMode == .off, chainPendingProvider?() == true {
+            pausePlayback()
+            onQueueFinished?()
+            return
+        }
         guard let i = resolvedCurrentIndex() ?? currentIndex,
               queue.indices.contains(i),
               queue.count > 1 else { return }
