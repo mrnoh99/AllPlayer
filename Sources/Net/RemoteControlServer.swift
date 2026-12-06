@@ -461,9 +461,9 @@ final class RemoteControlServer: ObservableObject {
             guard let offsets = QueueIndex.offsets(from, within: player.queue.count) else { return }
             player.moveQueue(fromOffsets: offsets, toOffset: to)
 
-        case .playFolder(let sourceID, let path, let recursive):
+        case .playFolder(let sourceID, let path, let recursive, let placement):
             Task {
-                await playFolder(sourceID: sourceID, path: path, recursive: recursive)
+                await playFolder(sourceID: sourceID, path: path, recursive: recursive, placement: placement)
             }
 
         case .createPlaylist(let name, let tracks):
@@ -510,13 +510,26 @@ final class RemoteControlServer: ObservableObject {
         }
     }
 
-    private func playFolder(sourceID: String, path: String, recursive: Bool) async {
+    private func playFolder(sourceID: String, path: String, recursive: Bool, placement: String?) async {
         guard let source = registry.source(for: sourceID) else { return }
         do {
             let items = try await source.audioItems(in: path, recursive: recursive)
             guard !items.isEmpty else { return }
             let tracks = items.map { Track(sourceID: sourceID, item: $0) }
-            player.play(tracks: tracks, startAt: 0, fromPlaylist: nil)
+            let hasQueue = player.currentIndex != nil && !player.queue.isEmpty
+            switch placement {
+            case "now" where hasQueue:
+                // 폴더를 맨 앞(지금 곡 자리)에 넣고 듣던 곡·남은 곡은 그 뒤로 민다. 지난 곡 기록은 그대로 둔다.
+                let cur = min(max(player.currentIndex ?? 0, 0), player.queue.count - 1)
+                let newQueue = Array(player.queue[..<cur]) + tracks + Array(player.queue[cur...])
+                player.play(tracks: newQueue, startAt: cur, fromPlaylist: nil)
+            case "next" where hasQueue:
+                for t in tracks.reversed() { player.playNext(t) }
+            case "later" where hasQueue:
+                player.enqueue(tracks: tracks)
+            default:
+                player.play(tracks: tracks, startAt: 0, fromPlaylist: nil)
+            }
         } catch {
             player.errorMessage = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }

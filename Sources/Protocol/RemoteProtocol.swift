@@ -231,7 +231,10 @@ enum RemoteCommand: Codable, Hashable {
     /// Move the tracks at `from` (zero-based) to before index `to`.
     case moveQueue(from: [Int], to: Int)
     /// Play every audio file under a folder, optionally including subfolders.
-    case playFolder(sourceID: String, path: String, recursive: Bool)
+    /// `placement` decides what happens to the current queue: nil replaces it (old remotes), "now" puts the folder
+    /// at the front and pushes the current track and the rest after it, "next" inserts after the current track,
+    /// "later" appends. The queue is never cleared except by an explicit clear.
+    case playFolder(sourceID: String, path: String, recursive: Bool, placement: String? = nil)
     /// Create a new playlist named `name` (empty names become "New Playlist"),
     /// optionally seeded with `tracks`.
     case createPlaylist(name: String, tracks: [RemoteQueueTrack])
