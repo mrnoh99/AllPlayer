@@ -221,7 +221,6 @@ struct PlayerView: View {
 
     @ViewBuilder
     /// Apple Music 재생 중: 곡 상세(카탈로그 정보)·음질·가사. PhoneToPad 의 아이패드 플레이어와 같은 정보.
-    @ViewBuilder
     private var appleMusicExtras: some View {
         if let np = amNow {
             let c = np.catalog
@@ -270,6 +269,7 @@ struct PlayerView: View {
         }
     }
 
+    @ViewBuilder
     private func detailRow(_ label: LocalizedStringKey, _ value: String?) -> some View {
         if let value, !value.isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
