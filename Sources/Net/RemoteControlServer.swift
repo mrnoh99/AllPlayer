@@ -145,7 +145,28 @@ final class RemoteControlServer: ObservableObject {
         startRun(run)
     }
 
+    /// 파일 재생이 마지막 곡 끝 8초 안쪽이고 이어질 구간이 Apple Music 이면 미리 불러 두게 한다.
+    var musicPrepare: (([RemoteChainMusic]) -> Void)?
+    private var prefetchTimer: AnyCancellable?
+
+    private func startPrefetchTimer() {
+        prefetchTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect().sink { [weak self] _ in
+            Task { @MainActor in self?.prefetchTick() }
+        }
+    }
+
+    private func prefetchTick() {
+        guard player.isPlaying, player.repeatMode == .off,
+              let idx = player.currentIndex, idx == player.queue.count - 1,
+              player.duration > 0, player.duration - player.currentTime < 8,
+              chain.first?.music != nil else { return }
+        var songs: [RemoteChainMusic] = []
+        for item in chain { guard let m = item.music else { break }; songs.append(m) }
+        musicPrepare?(songs)
+    }
+
     func start() {
+        startPrefetchTimer()
         guard listener == nil else { return }
         startListener()
         installBroadcasts()

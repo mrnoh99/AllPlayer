@@ -842,6 +842,25 @@ final class MusicLibraryProvider {
     /// 연속 탭 시 이전 재생 요청의 완료 처리를 무시하기 위한 세대 번호
     private var playGeneration = 0
 
+    /// 파일 재생이 끝나기 직전에 미리 맞춰 둔 Apple Music 대기열(소리는 내지 않는다). 곡 목록이 같은 재생 요청이 오면 그대로 쓴다.
+    private var preparedEntries: [QueueEntry]?
+
+    func prepareQueue(_ entries: [QueueEntry]) {
+        guard !entries.isEmpty, preparedEntries != entries, player.playbackState != .playing,
+              MPMediaLibrary.authorizationStatus() == .authorized else { return }
+        let descriptors = makeDescriptors(entries)
+        guard let first = descriptors.first else { return }
+        preparedEntries = entries
+        player.setQueue(with: first)
+        player.prepareToPlay { [weak self] error in
+            DispatchQueue.main.async {
+                guard let self, self.preparedEntries == entries else { return }
+                if error != nil { self.preparedEntries = nil; return }
+                for d in descriptors.dropFirst() { self.player.append(d) }
+            }
+        }
+    }
+
     /// 메인 스레드에서 호출. 큐를 바꾸고 재생을 시작한다. 성공 여부 반환.
     ///
     /// systemMusicPlayer 는 setQueue 직후의 `nowPlayingItem` 지정이나 `startItemID` 를 무시하고 첫 곡부터
@@ -851,6 +870,19 @@ final class MusicLibraryProvider {
     func play(_ request: PlayLibraryRequest) -> Bool {
         guard MPMediaLibrary.authorizationStatus() == .authorized else { return false }
         dirtyAnchorID = nil   // 새로 재생을 시작하면 보류 중이던 대기열 편집은 필요 없다
+        let prepared = preparedEntries
+        preparedEntries = nil
+
+        // 미리 준비해 둔 대기열과 같으면 다시 만들지 않고 바로 재생한다(전환 틈을 줄임)
+        if let entries = request.queue, request.keepQueue != true, request.shuffle == nil,
+           let prepared, prepared == entries, player.nowPlayingItem != nil {
+            lastPlayedPlaylistID = nil
+            managedQueue = entries
+            playGeneration += 1
+            player.play()
+            onPlaybackStarted?()
+            return true
+        }
 
         // 지정한 곡들(보관함/스트리밍 섞임)을 그대로 큐로 재생: '지금 재생' · '여기서부터 재생'
         if let entries = request.queue, !entries.isEmpty {

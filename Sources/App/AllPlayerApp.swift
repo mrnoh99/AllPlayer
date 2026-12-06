@@ -58,6 +58,7 @@ struct AllPlayerApp: App {
         player.chainPendingProvider = { [weak remoteServer] in remoteServer?.hasChainRuns ?? false }
         player.onQueueFinished = { [weak remoteServer] in remoteServer?.chainEngineFinished() }
                     appleMusic.onAppleMusicQueueFinished = { [weak remoteServer] in remoteServer?.chainEngineFinished() }
+                    remoteServer.musicPrepare = { [weak appleMusic] songs in appleMusic?.prepareChainedMusic(songs) }
                     appleMusic.prewarmNextFile = { [weak remoteServer] in remoteServer?.prewarmChainHead() }
                     appleMusic.chainPending = { [weak remoteServer] in remoteServer?.hasChainRuns ?? false }
                     remoteServer.playMusicRun = { [weak appleMusic] songs in appleMusic?.playChainedMusic(songs) }

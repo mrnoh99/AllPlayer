@@ -154,6 +154,12 @@ final class AppleMusicHost: ObservableObject {
     private var queueEndCheck: DispatchWorkItem?
 
     /// 예약된 구간의 Apple Music 곡들을 재생한다.
+    /// 파일 재생이 끝나갈 때 이어질 Apple Music 구간을 미리 불러 둔다(재생은 하지 않는다)
+    func prepareChainedMusic(_ songs: [RemoteChainMusic]) {
+        guard fileEngineIsActive?() == true else { return }
+        library.prepareQueue(songs.map { QueueEntry(id: $0.id, title: $0.title, artist: $0.artist, storeID: $0.storeID) })
+    }
+
     func playChainedMusic(_ songs: [RemoteChainMusic], keepQueue: Bool = false) {
         handoffWork?.cancel(); handoffWork = nil
         amStartedAt = Date()
