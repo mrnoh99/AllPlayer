@@ -28,7 +28,7 @@ struct AppleMusicBrowseView: View {
     @State private var errorText: String?
     @State private var lastLoadedAt: Date?
     @State private var searchTask: Task<Void, Never>?
-    @State private var selectedPlaylist: Playlist?
+    @State private var selectedPlaylist: MusicKit.Playlist?
     @State private var lastHomeError: String?
     @Environment(\.openURL) private var openURL
 
@@ -214,7 +214,7 @@ struct AppleMusicBrowseView: View {
                 ?? genres.first { g in w.keys.contains { g.name.lowercased().contains($0) } }
             guard let genre = match else { continue }
             var req = MusicCatalogChartsRequest(genre: genre, kinds: [.mostPlayed],
-                                                types: playlists ? [Playlist.self] : [Album.self])
+                                                types: playlists ? [MusicKit.Playlist.self] : [Album.self])
             req.limit = 16
             guard let resp = try? await req.response() else { continue }
             if playlists {
@@ -231,7 +231,7 @@ struct AppleMusicBrowseView: View {
     private func loadCharts() async throws -> [BrowseSection] {
         let genreSections = await loadGenreCharts(playlists: false)
         var req = MusicCatalogChartsRequest(kinds: [.mostPlayed, .dailyGlobalTop, .cityTop],
-                                            types: [Album.self, Playlist.self, Song.self])
+                                            types: [Album.self, MusicKit.Playlist.self, Song.self])
         req.limit = 16
         let resp = try await req.response()
         var result: [BrowseSection] = []
@@ -255,7 +255,7 @@ struct AppleMusicBrowseView: View {
 
     private func runSearch(_ term: String) async {
         do {
-            var req = MusicCatalogSearchRequest(term: term, types: [Song.self, Album.self, Playlist.self])
+            var req = MusicCatalogSearchRequest(term: term, types: [Song.self, Album.self, MusicKit.Playlist.self])
             req.limit = 20
             let resp = try await req.response()
             var result: [BrowseSection] = []
@@ -280,7 +280,7 @@ struct AppleMusicBrowseView: View {
                   artworkURL: s.artwork?.url(width: 300, height: 300), artwork: s.artwork) { playSong(s) }
     }
 
-    private func playlistRow(_ p: Playlist) -> BrowseRow {
+    private func playlistRow(_ p: MusicKit.Playlist) -> BrowseRow {
         BrowseRow(id: "pl-\(p.id.rawValue)", title: p.name, subtitle: p.curatorName ?? "플레이리스트",
                   artworkURL: p.artwork?.url(width: 300, height: 300), artwork: p.artwork) {
             selectedPlaylist = p
@@ -501,11 +501,11 @@ private struct BrowseRowView: View {
 
 /// 플레이리스트 수록곡을 펼쳐 보여주고, 한 곡을 고르면 그 곡부터 재생한다.
 private struct PlaylistTracksSheet: View {
-    let playlist: Playlist
+    let playlist: MusicKit.Playlist
     let actions: BrowseActions
 
     @Environment(\.dismiss) private var dismiss
-    @State private var tracks: [Track] = []
+    @State private var tracks: [MusicKit.Track] = []
     @State private var loading = true
 
     var body: some View {
@@ -538,7 +538,7 @@ private struct PlaylistTracksSheet: View {
         }
     }
 
-    private func row(_ track: Track) -> some View {
+    private func row(_ track: MusicKit.Track) -> some View {
         HStack(spacing: 12) {
             AsyncImage(url: track.artwork?.url(width: 100, height: 100)) { phase in
                 if let img = phase.image { img.resizable().scaledToFill() }
@@ -555,7 +555,7 @@ private struct PlaylistTracksSheet: View {
         .contentShape(Rectangle())
     }
 
-    private func play(_ track: Track) {
+    private func play(_ track: MusicKit.Track) {
         guard case .song(let song) = track else { return }
         let start = tracks.firstIndex { t in
             if case .song(let s) = t { return s.id == song.id }
