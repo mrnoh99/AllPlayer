@@ -163,9 +163,11 @@ final class RemoteControlServer: ObservableObject {
         case .ready:
             isListening = true
             networkStatus = nil
+            AppLog.shared.add("파일 연결", "리스너 준비됨 — 광고 중")
             NSLog("[RemoteServer] advertising \"\(bonjourName)\" \(fwRemoteServiceType)")
         case .waiting(let error):
             isListening = false
+            AppLog.shared.add("파일 연결", "리스너 대기 — \(error.localizedDescription)")
             networkStatus = "Waiting for network/permission: \(error.localizedDescription)"
             NSLog("[RemoteServer] waiting: \(error)")
         case .failed(let error):
@@ -257,6 +259,7 @@ final class RemoteControlServer: ObservableObject {
 
     private func accept(_ connection: NWConnection) {
         let link = RemoteLink(connection: connection)
+        AppLog.shared.add("파일 연결", "리모컨이 접속 시도")
         let id = ObjectIdentifier(link)
 
         link.onMessage = { [weak self] message in

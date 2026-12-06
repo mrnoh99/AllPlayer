@@ -68,6 +68,7 @@ extension AudioPlayer {
                     AudioSessionQueue.queue.async { try? AVAudioSession.sharedInstance().setActive(true) }
                 }
                 self.updateBackgroundKeepAlive()
+                self.startBackgroundPulse()
             }
         }
         center.addObserver(forName: UIApplication.willEnterForegroundNotification,
@@ -75,9 +76,38 @@ extension AudioPlayer {
             Self.runOnMainActor {
                 self?.isInBackground = false
                 DiagnosticsLog.log("background", "app returned to foreground")
+                self?.stopBackgroundPulse()
                 self?.updateBackgroundKeepAlive()
             }
         }
+        #endif
+    }
+
+    /// 백그라운드에 있는 동안 10초마다 생존 기록을 남긴다(재생 중이든 아니든). 기록 사이가 벌어지면 그 시간에 iOS 가
+    /// 앱을 멈춘 것이고, 벌어지지 않는데 리모컨이 못 붙었다면 네트워크 쪽 문제다. 끊김 원인을 가르려는 진단용이다.
+    func startBackgroundPulse() {
+        #if os(iOS)
+        backgroundPulse?.cancel()
+        var last = Date()
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + 10, repeating: 10)
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            let now = Date()
+            let gap = now.timeIntervalSince(last)
+            last = now
+            let route = AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.portName }.joined(separator: ",")
+            DiagnosticsLog.log("background", "생존 확인 — 간격 \(Int(gap))초, 파일 재생=\(self.isPlaying), 불러오는 중=\(self.isLoading), 출력=\(route)")
+        }
+        timer.resume()
+        backgroundPulse = timer
+        #endif
+    }
+
+    func stopBackgroundPulse() {
+        #if os(iOS)
+        backgroundPulse?.cancel()
+        backgroundPulse = nil
         #endif
     }
 

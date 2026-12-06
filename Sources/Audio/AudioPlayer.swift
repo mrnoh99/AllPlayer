@@ -277,6 +277,9 @@ final class AudioPlayer: NSObject, ObservableObject {
     /// Tracks whether the app is currently backgrounded (screen off / another
     /// app foregrounded), so the keep-alive only runs when it's actually needed.
     var isInBackground = false
+    #if os(iOS)
+    var backgroundPulse: DispatchSourceTimer?
+    #endif
     /// Whether playback was interrupted by the system (a phone call, Siri,
     /// another audio app) while it was playing, so it can be resumed when the
     /// interruption ends — the behavior users expect from the Music app.
