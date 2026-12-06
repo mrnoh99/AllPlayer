@@ -249,6 +249,8 @@ enum RemoteCommand: Codable, Hashable {
     case removePlaylistEntry(playlistID: String, at: [Int])
     /// Toggle a track's membership in the built-in Favorites playlist.
     case toggleFavorite(track: RemoteQueueTrack)
+    /// When the Apple Music queue finishes, play `tracks` from the start. An empty list cancels it.
+    case chainAfterAppleMusic(tracks: [RemoteQueueTrack])
 }
 
 /// Album artwork for one track, sent player → remote (separately from the
