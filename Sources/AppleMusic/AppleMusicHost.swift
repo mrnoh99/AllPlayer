@@ -92,7 +92,10 @@ final class AppleMusicHost: ObservableObject {
 
     /// 앱이 백그라운드로 가면(무음 오디오로 살아 있는 동안) 리모컨이 없는 상태에서 15초마다 LAN 광고를 다시 등록한다.
     /// 백그라운드에서 Bonjour 광고가 조용히 사라지면 리모컨이 아무리 찾아도 이 기기를 못 찾기 때문이다.
+    private var isInBackgroundUI = false
+
     func setBackground(_ background: Bool) {
+        isInBackgroundUI = background
         healTimer?.invalidate()
         healTimer = nil
         guard background, started else { return }
@@ -529,7 +532,7 @@ final class AppleMusicHost: ObservableObject {
         let pos = PlaybackPosition(elapsed: sp.currentPlaybackTime,
                                    duration: dur,
                                    isPlaying: sp.playbackState == .playing)
-        playback = pos
+        if !isInBackgroundUI { playback = pos }   // 백그라운드에서는 화면용 값을 바꾸지 않는다(리모컨에는 계속 보낸다)
         if multipeer.isConnected {
             multipeer.send(Packet(position: pos), reliable: false)
         }
