@@ -465,10 +465,17 @@ struct PlayerView: View {
                         .font(.title2.weight(.bold))
                         .lineLimit(1)
                 }
-                Text(subtitleText)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if remoteServer.handoffInProgress {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.mini)
+                        Text("다음 곡 준비 중…").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text(subtitleText)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
                 // Shown only when the fuller catalog summary isn't (it would repeat
                 // the album/year/genre otherwise).
                 if amNow != nil || player.currentCatalogInfo == nil, let albumYear = albumYearText {

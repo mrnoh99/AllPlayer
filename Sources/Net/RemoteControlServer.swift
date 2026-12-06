@@ -110,8 +110,34 @@ final class RemoteControlServer: ObservableObject {
     var hasChainRuns: Bool { !chain.isEmpty }
 
     /// 파일 재생 또는 Apple Music 재생이 끝까지 재생됐을 때 불린다. 예약된 다음 곡들이 있으면 그 엔진으로 이어 재생한다.
+    /// 엔진을 바꿔 다음 곡을 준비하는 동안 true(화면에 "다음 곡 준비 중…" 표시)
+    @Published private(set) var handoffInProgress = false
+    private var handoffEndWork: DispatchWorkItem?
+    private var handoffCancellable: AnyCancellable?
+
+    func beginHandoff(_ engine: ChainEngine) {
+        handoffInProgress = true
+        handoffEndWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.endHandoff() }
+        handoffEndWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + (engine == .files ? 8 : 5), execute: work)
+        if engine == .files {
+            handoffCancellable = player.$isPlaying.dropFirst().filter { $0 }.sink { [weak self] _ in
+                Task { @MainActor in self?.endHandoff() }
+            }
+        }
+    }
+
+    func endHandoff() {
+        handoffEndWork?.cancel()
+        handoffEndWork = nil
+        handoffCancellable = nil
+        if handoffInProgress { handoffInProgress = false }
+    }
+
     func chainEngineFinished() {
         guard let first = chain.first else { return }
+        beginHandoff(Self.engine(of: first))
         let engine = Self.engine(of: first)
         var run: [RemoteChainItem] = []
         while let f = chain.first, Self.engine(of: f) == engine { run.append(chain.removeFirst()) }
@@ -846,6 +872,12 @@ extension RemoteControlServer {
     }
 
     /// 한 구간을 그 엔진으로 새로 재생한다(그 엔진의 대기열은 이 구간으로 바뀐다).
+    /// Apple Music 마지막 곡이 끝나가면, 이어질 첫 파일을 미리 내려받아 둔다.
+    func prewarmChainHead() {
+        guard let f = chain.first?.file else { return }
+        player.prewarm(Track(sourceID: f.sourceID, path: f.path, title: f.title))
+    }
+
     func startRun(_ run: [RemoteChainItem]) {
         guard let first = run.first else { return }
         switch Self.engine(of: first) {

@@ -550,11 +550,15 @@ final class AppleMusicHost: ObservableObject {
     /// 마지막 Apple Music 곡이 끝나기 직전이면, '정지' 상태가 되길 기다리지 않고 끝나는 시각에 맞춰 바로 다음 구간(파일)으로 넘긴다.
     /// (정지를 감지하고 2초를 더 확인하던 때는 곡 사이에 2~3초의 빈 소리가 있었다.)
     private var handoffWork: DispatchWorkItem?
+    /// 마지막 곡이 끝나가면 다음 파일을 미리 준비하는 동작(AllPlayerApp 이 연결)
+    var prewarmNextFile: (() -> Void)?
+
     private func scheduleHandoffIfNearEnd(_ sp: MPMusicPlayerController) {
         guard chainPending?() == true, !library.hasMoreAfterCurrent, handoffWork == nil,
               let item = sp.nowPlayingItem else { return }
         let dur = item.playbackDuration
         let remain = dur - sp.currentPlaybackTime
+        if dur > 0, remain > 0, remain < 8 { prewarmNextFile?() }
         guard dur > 0, remain > 0.2, remain < 2.5 else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }

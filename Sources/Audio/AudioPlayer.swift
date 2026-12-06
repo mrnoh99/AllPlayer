@@ -709,6 +709,27 @@ final class AudioPlayer: NSObject, ObservableObject {
         }
     }
 
+    /// Apple Music 에서 파일 재생으로 넘어가기 직전에, 다음에 재생할 첫 파일을 미리 내려받아 둔다
+    /// (공유 폴더 파일의 다운로드 대기를 없앤다). 로컬·CD·스트리밍 재생 파일은 건너뛴다.
+    func prewarm(_ track: Track) {
+        guard prefetched[track.id] == nil, prefetchTasks[track.id] == nil,
+              let source = registry.source(for: track.sourceID),
+              source.kind != .audioCD, source.directURL(forPath: track.path) == nil else { return }
+        let ext = (track.path as NSString).pathExtension.lowercased()
+        if liveDSD, source is ByteStreamingSource, Self.isDSDPath(track.path, ext: ext) { return }
+        if streamFLAC, source is ByteStreamingSource, StreamedPCM.extensions.contains(ext) { return }
+        prefetchTasks[track.id] = Task { [weak self] in
+            let url = try? await source.fileURL(forPath: track.path)
+            await MainActor.run {
+                guard let self else { if let url { source.releaseTemporaryURL(url) }; return }
+                self.prefetchTasks[track.id] = nil
+                guard let url else { return }
+                if self.prefetched[track.id] == nil { self.prefetched[track.id] = (source.id, url) }
+                else { source.releaseTemporaryURL(url) }
+            }
+        }
+    }
+
     /// Cancels in-flight prefetches and releases every prefetched temp file.
     private func clearPrefetch() {
         prefetchTasks.values.forEach { $0.cancel() }
