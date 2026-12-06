@@ -32,7 +32,7 @@ struct AllPlayerApp: App {
         WindowGroup {
             Group {
                 if uiVisible {
-                    ContentView()
+                    RootTabView()
                         .environmentObject(registry)
                         .environmentObject(player)
                         .environmentObject(playlists)

@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		5AC0D30E00000000000000A1 /* SACD30nKit in Frameworks */ = {isa = PBXBuildFile; productRef = 5AC0D30E00000000000000A2 /* SACD30nKit */; };
 		03EEDF6D282F4E6FA882AD4A /* RemoteControlServer.swift in Sources */ = {
 			isa = PBXBuildFile;
 			fileRef = 4E1710C8E5154718AFC2BA08 /* RemoteControlServer.swift */;
@@ -398,6 +399,14 @@
 		38E91FF52AB2360A4AE1F30A /* VolumeController.swift in Sources */ = {
 			isa = PBXBuildFile;
 			fileRef = 39275BD2DB1725A62F099FF8 /* VolumeController.swift */;
+		};
+		A40460FEC410F3042E158571 /* AppleMusicBrowseView.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 7E6F554406D094439D3B20B2 /* AppleMusicBrowseView.swift */;
+		};
+		ADE04D7E99B7CC45549B7D65 /* RootTabView.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = C8AF8E62B68755AF89F579E6 /* RootTabView.swift */;
 		};
 /* End PBXBuildFile section */
 
@@ -1075,6 +1084,18 @@
 			path = VolumeController.swift;
 			sourceTree = "<group>";
 		};
+		7E6F554406D094439D3B20B2 /* AppleMusicBrowseView.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = AppleMusicBrowseView.swift;
+			sourceTree = "<group>";
+		};
+		C8AF8E62B68755AF89F579E6 /* RootTabView.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RootTabView.swift;
+			sourceTree = "<group>";
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1083,6 +1104,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				9E701D893C5D49A1A0423FE7 /* SMBClient in Frameworks */,
+				5AC0D30E00000000000000A1 /* SACD30nKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1123,6 +1145,8 @@
 		2C962ABE1325491D886FE8FA /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				C8AF8E62B68755AF89F579E6 /* RootTabView.swift */,
+				7E6F554406D094439D3B20B2 /* AppleMusicBrowseView.swift */,
 				9B0A7B1911D54F039CB2327D /* AddSMBServerView.swift */,
 				F36D22B38DE84BFD83811EC1 /* AddToPlaylistView.swift */,
 				ACE65501A03449508218FDCF /* AudioRoutePickerButton.swift */,
@@ -1368,6 +1392,7 @@
 			name = AllPlayer;
 			packageProductDependencies = (
 				4B0E1AA4EBA84B86AFC45380 /* SMBClient */,
+				5AC0D30E00000000000000A2 /* SACD30nKit */,
 			);
 			productName = AllPlayer;
 			productReference = 11F073A451B440E09CC537D7 /* AllPlayer.app */;
@@ -1400,6 +1425,7 @@
 			mainGroup = 64E32F15723247A9903A03E2;
 			packageReferences = (
 				671CB781F06343F6AEAC1081 /* XCRemoteSwiftPackageReference "SMBClient" */,
+				5AC0D30E00000000000000A3 /* XCRemoteSwiftPackageReference "SACD30N" */,
 			);
 			productRefGroup = B895D1C1BCDA4C8F86503534 /* Products */;
 			projectDirPath = "";
@@ -1428,6 +1454,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				ADE04D7E99B7CC45549B7D65 /* RootTabView.swift in Sources */,
+				A40460FEC410F3042E158571 /* AppleMusicBrowseView.swift in Sources */,
 				34B083A374FA9DA237EAE257 /* AppLog.swift in Sources */,
 				7CDAF4B15B6424947A670216 /* AppleMusicHost.swift in Sources */,
 				FADE830F511580C44C729AA4 /* AppleMusicSection.swift in Sources */,
@@ -1624,7 +1652,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 114;
+				CURRENT_PROJECT_VERSION = 116;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -1692,7 +1720,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 114;
+				CURRENT_PROJECT_VERSION = 116;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -1749,6 +1777,14 @@
 				minimumVersion = 0.3.1;
 			};
 		};
+		5AC0D30E00000000000000A3 /* XCRemoteSwiftPackageReference "SACD30N" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/mrnoh99/SACD30N";
+			requirement = {
+				kind = revision;
+				revision = e74beb07307ce289f85b3f5e9222082956a6a604;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1756,6 +1792,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 671CB781F06343F6AEAC1081 /* XCRemoteSwiftPackageReference "SMBClient" */;
 			productName = SMBClient;
+		};
+		5AC0D30E00000000000000A2 /* SACD30nKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 5AC0D30E00000000000000A3 /* XCRemoteSwiftPackageReference "SACD30N" */;
+			productName = SACD30nKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 

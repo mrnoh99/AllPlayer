@@ -651,7 +651,7 @@ private struct PlaylistSidebarRow: View {
 
 
 /// 하단 재생 바를 보일지 정하는 작은 뷰. Apple Music 의 초당 갱신을 이 뷰만 받는다.
-private struct NowPlayingBarSlot: View {
+struct NowPlayingBarSlot: View {
     @EnvironmentObject private var player: AudioPlayer
     @EnvironmentObject private var appleMusic: AppleMusicHost
     var onTap: () -> Void
