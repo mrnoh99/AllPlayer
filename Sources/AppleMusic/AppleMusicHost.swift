@@ -187,11 +187,28 @@ final class AppleMusicHost: ObservableObject {
     }
 
     /// Apple Music 에 듣던(또는 일시정지한) 곡이 있는가
-    func chainHasCurrent() -> Bool { MPMusicPlayerController.systemMusicPlayer.nowPlayingItem != nil }
+    /// Mac 에서는 systemMusicPlayer 가 Music 앱의 곡을 못 돌려주는 일이 있어, 화면에 올라온 곡 정보(nowPlaying)도 함께 본다.
+    func chainHasCurrent() -> Bool {
+        MPMusicPlayerController.systemMusicPlayer.nowPlayingItem != nil || currentFromNowPlaying() != nil
+    }
+
+    /// 화면(리모컨)에 올라와 있는 Apple Music 곡 정보로 만든 지금 곡. Apple Music 이 지금 엔진일 때만.
+    private func currentFromNowPlaying() -> QueueEntry? {
+        guard appleMusicActive, let np = nowPlaying, !np.title.isEmpty, np.title != "재생 중인 곡 없음" else { return nil }
+        let id = np.itemID ?? np.storeID.map { QueueLogic.storePrefix + $0 }
+        guard let id, !id.isEmpty else { return nil }
+        return QueueEntry(id: id, title: np.title, artist: np.artist.isEmpty ? nil : np.artist, storeID: np.storeID)
+    }
 
     /// 지금 곡과 남은 곡을 돌려주고, Apple Music 대기열에는 지금 곡만 남긴다(곡이 넘어가는 순간 적용되는 편집으로).
     func chainStash() -> (current: RemoteChainMusic?, remainder: [RemoteChainMusic]) {
-        guard let taken = library.currentAndUpcoming() else { return (nil, []) }
+        guard let taken = library.currentAndUpcoming() else {
+            // systemMusicPlayer 에서 지금 곡을 못 읽는 경우(Mac): 화면의 곡 정보와 앱이 만든 대기열로 대신한다
+            guard let cur = currentFromNowPlaying() else { return (nil, []) }
+            let c = QueueLogic.Current(itemID: cur.id, storeID: cur.storeID)
+            let rest: [QueueEntry] = QueueLogic.index(of: c, in: library.managedQueue).map { Array(library.managedQueue[($0 + 1)...]) } ?? []
+            return (chainMusic(cur), rest.map(chainMusic))
+        }
         if !taken.upcoming.isEmpty { _ = library.setQueueOrder([taken.current.id]) }
         return (chainMusic(taken.current), taken.upcoming.map(chainMusic))
     }
