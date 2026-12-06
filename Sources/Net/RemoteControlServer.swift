@@ -96,6 +96,9 @@ final class RemoteControlServer: ObservableObject {
         clients.removeAll()
     }
 
+    /// 예약된 구간이 남아 있는가
+    var hasChainRuns: Bool { !chainRuns.isEmpty }
+
     /// 파일 재생 또는 Apple Music 재생이 끝까지 재생됐을 때 불린다. 예약된 다음 구간이 있으면 그 엔진으로 이어 재생한다.
     func chainEngineFinished() {
         while let run = chainRuns.first {
@@ -344,7 +347,14 @@ final class RemoteControlServer: ObservableObject {
             player.pausePlayback()
 
         case .next:
-            player.next()
+            // 대기열의 마지막 곡에서 다음으로 가려는데 예약된 구간이 있으면, 처음 곡으로 돌아가지 않고 예약된 쪽으로 넘어간다
+            if !chainRuns.isEmpty, player.repeatMode == .off,
+               let i = player.currentIndex, i + 1 >= player.queue.count {
+                player.pausePlayback()
+                chainEngineFinished()
+            } else {
+                player.next()
+            }
 
         case .previous:
             player.previous()

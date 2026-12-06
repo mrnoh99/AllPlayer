@@ -70,6 +70,16 @@ final class MusicLibraryProvider {
     }
     private var managedQueueSetAt = Date.distantPast
 
+    /// 이 앱이 관리하는 대기열에서 지금 곡 뒤에 남은 곡이 있는가. 지금 곡을 대기열에서 못 찾으면(순서를 모름) true.
+    var hasMoreAfterCurrent: Bool {
+        guard let cur = player.nowPlayingItem else { return true }
+        let store = cur.playbackStoreID
+        let current = QueueLogic.Current(itemID: String(cur.persistentID),
+                                         storeID: (store.isEmpty || store == "0") ? nil : store)
+        guard let i = QueueLogic.index(of: current, in: managedQueue) else { return true }
+        return i + 1 < managedQueue.count
+    }
+
     /// 사용자가 Music 앱 등에서 직접 다른 곡을 재생하면, 앱이 기록해 둔 큐는 낡은 정보다 — 비운다.
     /// 지금 곡이 기록된 큐에 없으면 '앱이 만든 재생이 아니다'. (큐를 막 만든 직후에는 이전 곡이 잠깐 남아 있을 수 있어 4초 유예)
     func invalidateQueueIfForeign(itemID: String?, storeID: String?) {
