@@ -27,12 +27,15 @@
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSAppleMusicUsageDescription</key>
-	<string>AllPlayer looks up album artwork, release year, and genre in the Apple Music catalog for the tracks you play.</string>
+	<string>AllPlayer plays and controls your Apple Music library for the remote, and looks up album artwork, release year, and genre in the Apple Music catalog.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>AllPlayer connects to SMB shares and advertises itself on your local network so AllPlayer Remote can control playback.</string>
+	<string>AllPlayer connects to SMB shares and advertises itself on your local network so AllPlayerRemote can control playback.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_allplayer._tcp</string>
+		<string>_phonetopad._tcp</string>
+		<string>_ammusic-rc._tcp</string>
+		<string>_ammusic-rc._udp</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>

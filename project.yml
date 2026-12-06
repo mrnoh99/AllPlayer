@@ -28,7 +28,7 @@ packages:
 settings:
   base:
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "75"
+    CURRENT_PROJECT_VERSION: "76"
     SWIFT_VERSION: "5.9"
     CODE_SIGN_STYLE: Automatic
     CODE_SIGN_IDENTITY: Apple Development
@@ -73,9 +73,12 @@ targets:
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         NSLocalNetworkUsageDescription: "AllPlayer connects to SMB shares and advertises itself on your local network so AllPlayerRemote can control playback."
-        NSAppleMusicUsageDescription: "AllPlayer looks up album artwork, release year, and genre in the Apple Music catalog for the tracks you play."
+        NSAppleMusicUsageDescription: "AllPlayer plays and controls your Apple Music library for the remote, and looks up album artwork, release year, and genre in the Apple Music catalog."
         NSBonjourServices:
           - _allplayer._tcp
+          - _phonetopad._tcp
+          - _ammusic-rc._tcp
+          - _ammusic-rc._udp
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft

@@ -1,0 +1,499 @@
+import AVFoundation
+import Combine
+import CryptoKit
+import MediaPlayer
+import SwiftUI
+import UIKit
+
+// PhoneToPad 의 '아이패드(플레이어)' 역할을 AllPlayer 안으로 옮긴 것이다.
+// 아이폰 리모컨(AllPlayerRemote)이 보내는 Apple Music 명령을 받아 시스템 음악 플레이어를 제어한다.
+// 전송·메시지 형식(Messages.swift, MultipeerService, LANTransport)은 PhoneToPad 와 같다.
+// 파일 재생(AudioPlayer) 쪽과는 `yieldToAppleMusic` / `appleMusicWillStart` 로만 맞물린다 — 한 번에 한 엔진만 소리를 낸다.
+
+enum DeviceRole: String {
+    case unset
+    case player
+    case remote
+}
+
+/// 재생·제어 대상 앱 (Music / Classical)
+enum MusicAppSource: String, CaseIterable {
+    case music
+    case classical
+
+    var label: String {
+        switch self {
+        case .music: return "Music"
+        case .classical: return "Classical"
+        }
+    }
+}
+
+enum AppInfo {
+    static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?" }
+    static var build: String { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?" }
+}
+
+/// Apple Music 재생·리모컨 응답을 맡는 플레이어 쪽 모델 (PhoneToPad 의 AppModel 중 플레이어 부분).
+final class AppleMusicHost: ObservableObject {
+
+    let multipeer = MultipeerService()
+    let music = MusicController()
+    let volume = VolumeController()
+    let library = MusicLibraryProvider()
+
+    @Published var nowPlaying: NowPlayingMessage?
+    @Published var playback: PlaybackPosition?
+    @Published var musicSource: MusicAppSource = MusicAppSource(
+        rawValue: UserDefaults.standard.string(forKey: "musicSource") ?? "") ?? .music
+    @Published var pairingCode: String = UserDefaults.standard.string(forKey: "pairingCode") ?? ""
+    @Published var favorites: [String: Bool] = [:]
+    @Published private(set) var started = false
+
+    /// 파일 재생(AudioPlayer)이 소리를 내는 중이면 true 를 돌려주도록 AllPlayerApp 이 채운다.
+    var fileEngineIsActive: (() -> Bool)?
+    /// Apple Music 재생을 시작하기 직전에 불린다 — 파일 재생을 멈추는 데 쓴다.
+    var appleMusicWillStart: (() -> Void)?
+
+    private var cancellables = Set<AnyCancellable>()
+    private var positionTimer: Timer?
+    private var volumeQuietUntil = Date.distantPast
+    private var outputRefreshToken = UUID()
+    private var lastOutputTrackKey = ""
+    private var lastOutputWasPlaying = false
+    private let wireArtwork = BoundedCache<String, Data>(capacity: 30)
+    private let catalogByTrack = BoundedCache<String, CatalogInfo>(capacity: 200)
+    private let artworkByTrack = BoundedCache<String, Data>(capacity: 40)
+    private var lastRealArtwork: Data?
+
+    init() {
+        wire()
+    }
+
+    // MARK: - 시작 / 복구
+
+    func start() {
+        started = true
+        music.preferredSource = musicSource
+        multipeer.start(role: .player, code: pairingCode)
+        music.requestAuthAndStart()
+        startPositionUpdates()
+    }
+
+    /// 포그라운드 복귀 시: 네트워크 대기를 되살리고 곡 정보를 다시 읽는다.
+    func onBecomeActive(awayFor: TimeInterval = 0) {
+        guard started else { return }
+        if !multipeer.isActive {
+            multipeer.start(role: .player, code: pairingCode)
+            music.requestAuthAndStart()
+        }
+        startPositionUpdates()
+        if awayFor > 3 { multipeer.refreshLANAfterBackground() }
+        multipeer.wakeUp()
+        if multipeer.isConnected { music.invalidateAndRefresh() }
+    }
+
+    /// 페어링 코드 변경(비우면 코드 없이 연결)
+    func setPairingCode(_ code: String) {
+        pairingCode = code
+        UserDefaults.standard.set(code, forKey: "pairingCode")
+        guard started else { return }
+        multipeer.start(role: .player, code: code)
+    }
+
+    func selectMusicSource(_ source: MusicAppSource) {
+        musicSource = source
+        UserDefaults.standard.set(source.rawValue, forKey: "musicSource")
+        music.preferredSource = source
+        nowPlaying = nil
+        catalogByTrack.removeAll()
+        artworkByTrack.removeAll()
+        music.invalidateAndRefresh()
+    }
+
+    /// 파일 재생이 소리를 내기 시작하면 Apple Music(시스템 플레이어)을 멈춘다 — 한 번에 한 엔진.
+    func fileEngineDidStart() {
+        let sp = MPMusicPlayerController.systemMusicPlayer
+        if sp.playbackState == .playing { sp.pause() }
+    }
+
+    // MARK: - 연결 (PhoneToPad AppModel.wire 의 플레이어 부분)
+
+    private func wire() {
+        library.nowPlayingHint = { [weak self] in self?.music.current }
+        library.onPlaybackStarted = { [weak self] in
+            self?.music.publishBurst(force: true)
+            self?.sendPosition()
+        }
+        multipeer.onCommand = { [weak self] cmd in self?.handle(cmd) }
+        library.onQueueChanged = { [weak self] in self?.sendQueue() }
+        NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification,
+                                               object: nil, queue: .main) { [weak self] _ in
+            guard let self, self.started else { return }
+            self.sendEnrichedNowPlaying()
+            self.scheduleOutputRefresh()
+        }
+        music.onNowPlayingChanged = { [weak self] np in
+            guard let self else { return }
+            let enriched = self.enrichNowPlaying(np)
+            self.library.noteNowPlaying(itemID: enriched.itemID, storeID: enriched.storeID,
+                                        title: enriched.title, artist: enriched.artist)
+            self.library.applyPendingQueueEdit(itemID: enriched.itemID, storeID: enriched.storeID)
+            self.library.invalidateQueueIfForeign(itemID: enriched.itemID, storeID: enriched.storeID)
+            self.sendNowPlayingToRemote(enriched)
+            let key = self.trackKey(enriched)
+            if enriched.isPlaying, !self.lastOutputWasPlaying || key != self.lastOutputTrackKey {
+                self.scheduleOutputRefresh()
+            }
+            self.lastOutputTrackKey = key
+            self.lastOutputWasPlaying = enriched.isPlaying
+            DispatchQueue.main.async {
+                self.nowPlaying = enriched
+                self.fetchCatalogInfo(for: enriched)
+            }
+        }
+        volume.onVolumeApplied = { [weak self] in
+            guard let self, Date() >= self.volumeQuietUntil else { return }
+            self.music.publishSoon()
+        }
+        multipeer.$isConnected
+            .removeDuplicates()
+            .sink { [weak self] connected in
+                guard let self else { return }
+                if connected {
+                    // 세션 핸드셰이크 직후 대용량 전송이 연결을 깨뜨리지 않도록 잠시 대기
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                        guard let self, self.multipeer.isConnected else { return }
+                        self.music.invalidateAndRefresh()
+                    }
+                }
+                self.startPositionUpdates()
+            }
+            .store(in: &cancellables)
+    }
+
+    // MARK: - 리모컨 명령 처리 (AppModel.handle 의 플레이어 부분)
+
+    /// Apple Music 을 움직이는 명령이면 먼저 파일 재생을 멈춘다(한 번에 한 엔진).
+    private func yieldFileEngineIfNeeded(for command: AMRemoteCommand) {
+        switch command {
+        case .play, .playPause, .next, .prev, .playLibrary, .enqueueNext, .enqueueLater:
+            if fileEngineIsActive?() == true { appleMusicWillStart?() }
+        default:
+            break
+        }
+    }
+
+    private func handle(_ cmd: CommandMessage) {
+        let sp = MPMusicPlayerController.systemMusicPlayer
+        if cmd.command != .playPause || sp.playbackState != .playing { yieldFileEngineIfNeeded(for: cmd.command) }
+        switch cmd.command {
+        case .play:       music.play()
+        case .pause:      music.pause()
+        case .playPause:  music.togglePlayPause()
+        case .next:       music.next()
+        case .prev:       stepBack()
+        case .volumeUp:   volume.changeVolume(by: 0.0625)
+        case .volumeDown: volume.changeVolume(by: -0.0625)
+        case .setVolume:
+            volumeQuietUntil = cmd.quiet == true ? Date().addingTimeInterval(0.4) : .distantPast
+            if let v = cmd.volume { volume.setVolume(v) }
+        case .syncNowPlaying:
+            music.invalidateAndRefresh()
+            sendQueue()
+        case .toggleRepeat:
+            sp.repeatMode = Self.nextRepeat(sp.repeatMode)
+            sendEnrichedNowPlaying()
+        case .toggleShuffle:
+            sp.shuffleMode = (sp.shuffleMode == .off) ? .songs : .off
+            sendEnrichedNowPlaying()
+        case .seek:
+            if let t = cmd.seekTime {
+                sp.currentPlaybackTime = t
+                sendPosition()
+            }
+        case .requestLibrary:
+            guard let req = cmd.library else { return }
+            library.list(req) { [weak self] list in
+                self?.multipeer.send(Packet(library: list))
+            }
+        case .playLibrary:
+            guard let req = cmd.play else { return }
+            library.play(req)
+        case .enqueueNext, .enqueueLater:
+            guard let e = cmd.enqueue else { return }
+            let ok = library.enqueue(itemID: e.itemID, next: cmd.command == .enqueueNext,
+                                     title: e.title, artist: e.artist, storeID: e.storeID)
+            multipeer.send(Packet(ack: AckMessage(command: cmd.command, ok: ok,
+                                                  message: ok ? nil : "이 곡을 아이패드에서 찾지 못했습니다(보관함에 없고 목록 정보도 없음). 목록을 새로고침한 뒤 다시 시도해 보세요.",
+                                                  title: e.title)))
+        case .requestThumbs:
+            guard let ids = cmd.thumbIDs, !ids.isEmpty else { return }
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                guard let self else { return }
+                let entries = self.library.thumbs(for: ids)
+                DispatchQueue.main.async { self.multipeer.send(Packet(thumbs: entries)) }
+            }
+        case .requestQueue:
+            sendQueue()
+        case .clearQueue:
+            library.clearQueue()
+        case .saveQueue:
+            guard let r = cmd.saveQueue else { return }
+            library.saveQueueAsPlaylist(name: r.name, includeHistory: r.includeHistory) { [weak self] saved, total in
+                let message: String?
+                if saved == 0 { message = total == 0 ? "저장할 곡이 없습니다." : "플레이리스트를 만들지 못했습니다(아이패드 미디어 라이브러리 권한 확인)." }
+                else if saved < total { message = "\(total)곡 중 \(saved)곡만 저장했습니다(나머지는 찾지 못함)." }
+                else { message = nil }
+                self?.multipeer.send(Packet(ack: AckMessage(command: .saveQueue, ok: saved > 0, message: message,
+                                                            title: "\(PlaylistNaming.sanitized(r.name, fallback: "대기열")) (\(saved)곡)")))
+            }
+        case .suspendKeepAlive:
+            break   // 한 앱이 되면서 필요 없어졌다(옛 리모컨이 보내도 무시)
+        case .setQueueOrder:
+            guard let ids = cmd.queueIDs else { return }
+            let ok = library.setQueueOrder(ids)
+            multipeer.send(Packet(ack: AckMessage(command: .setQueueOrder, ok: ok,
+                                                  message: ok ? nil : "대기열을 바꾸지 못했습니다(이 앱에서 시작한 재생이 아니거나 곡을 찾지 못함).",
+                                                  title: nil)))
+        case .requestLog:
+            multipeer.send(Packet(log: Array(AppLog.shared.lines.suffix(80))))
+        case .requestFavoriteSet:
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                guard let self else { return }
+                let r = self.library.favoriteSongIDs()
+                DispatchQueue.main.async {
+                    self.multipeer.send(Packet(favoriteSet: FavoriteSetMessage(storeIDs: r.ids, playlistName: r.name,
+                                                                                  itemIDs: r.items)))
+                }
+            }
+        case .requestFavorite:
+            if let f = cmd.favorite { performRequestFavorite(storeID: f.storeID) }
+        case .setFavorite:
+            if let f = cmd.favorite, let wanted = f.loved { performSetFavorite(f, wanted: wanted) }
+        case .requestArtwork:
+            if let id = cmd.artworkID, let d = wireArtwork.value(for: id) {
+                multipeer.send(Packet(artwork: ArtworkMessage(id: id, jpeg: d)))
+            }
+        case .addToPlaylist:
+            if let a = cmd.addToPlaylist {
+                let label = [a.songTitle, a.playlistTitle].compactMap { $0 }.joined(separator: " → ")
+                library.addToPlaylist(itemID: a.itemID, playlistID: a.playlistID, storeID: a.storeID) { [weak self] ok in
+                    self?.multipeer.send(Packet(ack: AckMessage(
+                        command: .addToPlaylist, ok: ok,
+                        message: ok ? nil : "플레이리스트(스마트/구독 목록 등)에는 추가할 수 없을 수 있습니다.",
+                        title: label.isEmpty ? nil : label)))
+                }
+            }
+        }
+    }
+
+    private func stepBack() {
+        let player = MPMusicPlayerController.systemMusicPlayer
+        if player.currentPlaybackTime > 3, !library.justSteppedBack {
+            player.skipToBeginning()
+            return
+        }
+        if library.playPreviousFromHistory() { return }
+        music.prev()
+    }
+
+    // MARK: - 즐겨찾기
+
+    private func performRequestFavorite(storeID: String) {
+        Task { [weak self] in
+            let loved = try? await FavoriteService.isLoved(storeID: storeID)
+            await MainActor.run {
+                guard let self else { return }
+                if let loved { self.favorites[storeID] = loved }
+                self.multipeer.send(Packet(favorite: FavoriteState(storeID: storeID, loved: loved)))
+            }
+        }
+    }
+
+    private func performSetFavorite(_ f: FavoriteRequest, wanted: Bool) {
+        Task { [weak self] in
+            var failure: String?
+            var how: String?
+            do {
+                how = try await FavoriteService.setLoved(storeID: f.storeID, loved: wanted)
+            } catch {
+                var detail = ""
+                if case FavoriteService.Failure.all(let d) = error { detail = " — " + d }
+                failure = "즐겨찾기를 바꾸지 못했습니다" + String(detail.prefix(160))
+            }
+            let state: Bool? = failure == nil ? wanted : (try? await FavoriteService.isLoved(storeID: f.storeID))
+            let name = (wanted ? "즐겨찾기에 추가: " : "즐겨찾기에서 해제: ") + (f.title ?? "")
+            await MainActor.run {
+                guard let self else { return }
+                if let state { self.favorites[f.storeID] = state }
+                self.multipeer.send(Packet(ack: AckMessage(command: .setFavorite, ok: failure == nil,
+                                                           message: failure ?? how, title: name)))
+                self.multipeer.send(Packet(favorite: FavoriteState(storeID: f.storeID, loved: state)))
+            }
+        }
+    }
+
+    // MARK: - 대기열 / 진행 위치 송신
+
+    func sendQueue() {
+        guard started else { return }
+        multipeer.send(Packet(queue: QueueMessage(entries: library.managedQueue, history: library.history)))
+    }
+
+    private func startPositionUpdates() {
+        stopPositionUpdates()
+        guard started else { return }
+        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in self?.sendPosition() }
+        RunLoop.main.add(t, forMode: .common)
+        positionTimer = t
+        sendPosition()
+    }
+
+    private func stopPositionUpdates() {
+        positionTimer?.invalidate()
+        positionTimer = nil
+    }
+
+    private func sendPosition() {
+        guard started else { return }
+        let sp = MPMusicPlayerController.systemMusicPlayer
+        guard let item = sp.nowPlayingItem else { return }
+        let dur = item.playbackDuration
+        guard dur > 0 else { return }
+        let pos = PlaybackPosition(elapsed: sp.currentPlaybackTime,
+                                   duration: dur,
+                                   isPlaying: sp.playbackState == .playing)
+        playback = pos
+        if multipeer.isConnected {
+            multipeer.send(Packet(position: pos), reliable: false)
+        }
+    }
+
+    // MARK: - 곡 정보 보강 / 송신
+
+    private static let releaseYearFormatter: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "yyyy"; return f
+    }()
+
+    private func enrichNowPlaying(_ msg: NowPlayingMessage) -> NowPlayingMessage {
+        var r = msg
+        let sp = MPMusicPlayerController.systemMusicPlayer
+        if let item = sp.nowPlayingItem {
+            r.composer = item.composer
+            r.albumArtist = item.albumArtist
+            if let date = item.releaseDate {
+                r.releaseDate = Self.releaseYearFormatter.string(from: date)
+            }
+            if let ly = item.lyrics, !ly.isEmpty { r.lyrics = ly }
+            if (item.title ?? "") == msg.title {
+                if item.persistentID != 0 { r.itemID = String(item.persistentID) }
+                if item.albumPersistentID != 0 { r.albumID = String(item.albumPersistentID) }
+                if !item.playbackStoreID.isEmpty, item.playbackStoreID != "0" { r.storeID = item.playbackStoreID }
+            }
+        }
+        r.output = msg.isPlaying ? Self.currentOutput() : nil
+        r.repeatMode = Self.repeatCode(sp.repeatMode)
+        r.shuffleMode = (sp.shuffleMode == .off) ? 0 : 1
+        r.sourceApp = musicSource.rawValue
+        if PlaceholderTitle.isPlaceholder(msg.title) {
+            r.catalog = nil
+            r.artworkJPEG = lastRealArtwork
+            return r
+        }
+        r.catalog = catalogByTrack.value(for: trackKey(msg))
+        let key = trackKey(msg)
+        if let art = msg.artworkJPEG, !art.isEmpty, !artworkByTrack.contains(key) {
+            artworkByTrack.set(art, for: key)
+        }
+        if let cached = artworkByTrack.value(for: key) { r.artworkJPEG = cached }
+        if let art = r.artworkJPEG, !art.isEmpty { lastRealArtwork = art }
+        return r
+    }
+
+    private static func currentOutput() -> AudioOutputInfo {
+        let session = AVAudioSession.sharedInstance()
+        let port = session.currentRoute.outputs.first
+        // 샘플레이트는 읽지 않는다: Apple Music 은 별도 프로세스라 이 앱 세션 값이 실제 DAC 입력과 다르다.
+        return AudioOutputInfo(portName: port?.portName,
+                               portType: port?.portType.rawValue,
+                               sampleRate: nil,
+                               channels: port?.channels?.count)
+    }
+
+    private func sendNowPlayingToRemote(_ np: NowPlayingMessage) {
+        var wire = np
+        if let art = np.artworkJPEG, !art.isEmpty {
+            let id = Self.artworkHash(art)
+            wireArtwork.set(art, for: id)
+            wire.artworkID = id
+            wire.artworkJPEG = nil
+        }
+        multipeer.send(Packet(nowPlaying: wire))
+    }
+
+    private static func artworkHash(_ data: Data) -> String {
+        SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private func scheduleOutputRefresh() {
+        guard started else { return }
+        let token = UUID()
+        outputRefreshToken = token
+        for delay in [1.5, 4.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.outputRefreshToken == token, self.started else { return }
+                self.sendEnrichedNowPlaying()
+            }
+        }
+    }
+
+    private func sendEnrichedNowPlaying() {
+        guard let base = music.current else { return }
+        let enriched = enrichNowPlaying(base)
+        sendNowPlayingToRemote(enriched)
+        DispatchQueue.main.async { self.nowPlaying = enriched }
+    }
+
+    private func trackKey(_ m: NowPlayingMessage) -> String { "\(m.title)|\(m.artist)".lowercased() }
+
+    private func fetchCatalogInfo(for msg: NowPlayingMessage) {
+        guard started else { return }
+        let title = msg.title, artist = msg.artist, album = msg.album
+        guard !title.isEmpty, title != "재생 중인 곡 없음" else { return }
+        guard !PlaceholderTitle.isPlaceholder(title) else { return }
+        let k = trackKey(msg)
+        if catalogByTrack.contains(k), artworkByTrack.contains(k) { return }
+
+        CatalogArtworkFetcher.shared.lookup(title: title, artist: artist, album: album) { [weak self] result in
+            guard let self else { return }
+            guard self.nowPlaying?.title == title else { return }
+            if let info = result.info { self.catalogByTrack.set(info, for: k) }
+            if !self.artworkByTrack.contains(k), let data = result.artwork, !data.isEmpty {
+                self.artworkByTrack.set(data, for: k)
+            }
+            var updated = self.nowPlaying ?? msg
+            if let cached = self.artworkByTrack.value(for: k) { updated.artworkJPEG = cached }
+            if let info = result.info { updated.catalog = info }
+            guard updated != self.nowPlaying else { return }
+            self.nowPlaying = updated
+            self.sendNowPlayingToRemote(updated)
+        }
+    }
+
+    private static func nextRepeat(_ mode: MPMusicRepeatMode) -> MPMusicRepeatMode {
+        switch mode {
+        case .none: return .all
+        case .all:  return .one
+        default:    return .none   // .one, .default → 없음
+        }
+    }
+
+    private static func repeatCode(_ mode: MPMusicRepeatMode) -> Int {
+        switch mode {
+        case .one: return 1
+        case .all: return 2
+        default:   return 0
+        }
+    }
+}

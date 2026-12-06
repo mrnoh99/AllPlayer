@@ -332,6 +332,8 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
             }
 
+            AppleMusicSection()
+
             Section("Lyrics") {
                 Toggle(isOn: $player.onlineLyrics) {
                     Label("Find Lyrics Online", systemImage: "quote.bubble")

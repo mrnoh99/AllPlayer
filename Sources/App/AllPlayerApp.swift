@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 @main
@@ -7,6 +8,9 @@ struct AllPlayerApp: App {
     @StateObject private var artwork: ArtworkStore
     @StateObject private var player: AudioPlayer
     @StateObject private var remoteServer: RemoteControlServer
+    @StateObject private var appleMusic = AppleMusicHost()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var backgroundedAt: Date?
 
     init() {
         let registry = SourceRegistry()
@@ -33,10 +37,29 @@ struct AllPlayerApp: App {
                 .environmentObject(playlists)
                 .environmentObject(artwork)
                 .environmentObject(remoteServer)
+                .environmentObject(appleMusic)
                 .onAppear {
                     registry.loadPersisted()
                     playlists.load()
                     remoteServer.start()
+                    // 한 번에 한 엔진: 파일 재생 ↔ Apple Music
+                    appleMusic.fileEngineIsActive = { [weak player] in (player?.isPlaying ?? false) || (player?.isLoading ?? false) }
+                    appleMusic.appleMusicWillStart = { [weak player] in player?.pausePlayback() }
+                    appleMusic.start()
+                }
+                .onReceive(player.$isPlaying.removeDuplicates()) { playing in
+                    if playing { appleMusic.fileEngineDidStart() }
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    switch phase {
+                    case .background:
+                        backgroundedAt = Date()
+                    case .active:
+                        appleMusic.onBecomeActive(awayFor: backgroundedAt.map { Date().timeIntervalSince($0) } ?? 0)
+                        backgroundedAt = nil
+                    default:
+                        break
+                    }
                 }
         }
     }
