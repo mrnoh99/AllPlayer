@@ -408,6 +408,10 @@
 			isa = PBXBuildFile;
 			fileRef = C8AF8E62B68755AF89F579E6 /* RootTabView.swift */;
 		};
+		D2665E3564F072D041D76D9F /* AppleMusicLibraryView.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 6993D3048FCEB9D0EFF9DC58 /* AppleMusicLibraryView.swift */;
+		};
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -1096,6 +1100,12 @@
 			path = RootTabView.swift;
 			sourceTree = "<group>";
 		};
+		6993D3048FCEB9D0EFF9DC58 /* AppleMusicLibraryView.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = AppleMusicLibraryView.swift;
+			sourceTree = "<group>";
+		};
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -1145,6 +1155,7 @@
 		2C962ABE1325491D886FE8FA /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				6993D3048FCEB9D0EFF9DC58 /* AppleMusicLibraryView.swift */,
 				C8AF8E62B68755AF89F579E6 /* RootTabView.swift */,
 				7E6F554406D094439D3B20B2 /* AppleMusicBrowseView.swift */,
 				9B0A7B1911D54F039CB2327D /* AddSMBServerView.swift */,
@@ -1454,6 +1465,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				D2665E3564F072D041D76D9F /* AppleMusicLibraryView.swift in Sources */,
 				ADE04D7E99B7CC45549B7D65 /* RootTabView.swift in Sources */,
 				A40460FEC410F3042E158571 /* AppleMusicBrowseView.swift in Sources */,
 				34B083A374FA9DA237EAE257 /* AppLog.swift in Sources */,
@@ -1652,7 +1664,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 117;
+				CURRENT_PROJECT_VERSION = 118;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -1720,7 +1732,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 117;
+				CURRENT_PROJECT_VERSION = 118;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
