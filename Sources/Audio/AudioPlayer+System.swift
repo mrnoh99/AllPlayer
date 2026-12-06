@@ -61,6 +61,7 @@ extension AudioPlayer {
             Self.runOnMainActor {
                 guard let self else { return }
                 self.isInBackground = true
+                DiagnosticsLog.log("background", "app entered background — keep-alive setting \(self.backgroundRemoteEnabled ? "on" : "off"), file playing=\(self.isPlaying)")
                 // Re-assert the audio session so active playback keeps going
                 // with the screen off, exactly like the Music app.
                 if self.isPlaying {
@@ -73,6 +74,7 @@ extension AudioPlayer {
                            object: nil, queue: .main) { [weak self] _ in
             Self.runOnMainActor {
                 self?.isInBackground = false
+                DiagnosticsLog.log("background", "app returned to foreground")
                 self?.updateBackgroundKeepAlive()
             }
         }

@@ -12,6 +12,8 @@ final class AppLog: ObservableObject {
     /// 어느 스레드에서 불러도 된다.
     func add(_ category: String, _ message: String) {
         let now = Date()
+        // AllPlayer 의 Diagnostics 화면(DiagnosticsLog)에서도 보이게 한다 — LAN·연결 상태를 아이패드에서 확인하려는 것
+        DiagnosticsLog.log(category, message)
         DispatchQueue.main.async { [self] in
             let line = "\(Self.formatter.string(from: now)) [\(category)] \(message)"
             #if DEBUG

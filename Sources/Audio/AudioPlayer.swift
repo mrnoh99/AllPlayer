@@ -1787,7 +1787,25 @@ final class BackgroundAudioKeepAlive {
             player?.numberOfLoops = -1
             player?.volume = 0
             if player?.isPlaying == false { player?.play() }
+            DiagnosticsLog.log("background", "keep-alive started — silent player playing=\(player?.isPlaying ?? false), session mixWithOthers=\(session.categoryOptions.contains(.mixWithOthers))")
+            startHeartbeat()
         }
+    }
+
+    /// Writes a line every 20 s while the keep-alive runs. After backgrounding, a gap in these lines means iOS
+    /// suspended the app anyway (so the remote can't reach it); continuous lines mean the app stayed awake.
+    private var heartbeat: DispatchSourceTimer?
+
+    private func startHeartbeat() {
+        heartbeat?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 20, repeating: 20)
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            DiagnosticsLog.log("background", "heartbeat — silent player playing=\(self.player?.isPlaying ?? false)")
+        }
+        timer.resume()
+        heartbeat = timer
     }
 
     /// The system stopped the silent player for us (interruption); allow `start()` to run again.
@@ -1797,6 +1815,7 @@ final class BackgroundAudioKeepAlive {
 
     func stop() {
         queue.async { [self] in
+            if heartbeat != nil { DiagnosticsLog.log("background", "keep-alive stopped"); heartbeat?.cancel(); heartbeat = nil }
             let wasMixing = AVAudioSession.sharedInstance().categoryOptions.contains(.mixWithOthers)
             guard active || wasMixing else { return }
             active = false
