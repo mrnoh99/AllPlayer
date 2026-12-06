@@ -1533,6 +1533,9 @@ final class AudioPlayer: NSObject, ObservableObject {
         Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 600_000_000)
             self?.refreshOutputSampleRate()
+            // The engine may finish starting a moment later; read once more.
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            self?.refreshOutputSampleRate()
         }
     }
 
@@ -1542,7 +1545,12 @@ final class AudioPlayer: NSObject, ObservableObject {
         outputDeviceSummary = MacOutputDevice.deviceSummary()
         outputDeviceMaxRate = MacOutputDevice.maxRate()
         #elseif os(iOS)
-        outputSampleRate = AVAudioSession.sharedInstance().sampleRate
+        // While our own engine runs, its output node is the truth; the session value can lag behind it.
+        if let live = player as? DSDLivePlayback, let rate = live.hardwareSampleRate {
+            outputSampleRate = rate
+        } else {
+            outputSampleRate = AVAudioSession.sharedInstance().sampleRate
+        }
         #endif
         refreshOutputRoute()
     }
