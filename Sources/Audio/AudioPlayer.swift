@@ -1139,8 +1139,27 @@ final class AudioPlayer: NSObject, ObservableObject {
                             label: StreamedPCM.label(forExtension: ext),
                             next: { try decoder.nextSamples() },
                             seek: { try decoder.seek(toSeconds: $0) })
-        let backend = DSDLivePlayback(pcm: pcm, hardwareRate: outputSampleRate)
-        do { try backend.prepare() } catch { backend.stop(); return nil }
+        guard let backend = try? preparedPCMBackend(pcm) else { return nil }
+        return backend
+    }
+
+    /// Builds and starts the live engine for `pcm`. The output rate the file is reduced to comes from the session, which can
+    /// still report an older value while a USB DAC has already switched; once the engine is running its own rate is the
+    /// truth, so if it turns out to be as fast as the file the engine is rebuilt without the reduction (bit-perfect).
+    private func preparedPCMBackend(_ pcm: PCMSource) throws -> DSDLivePlayback {
+        var backend = DSDLivePlayback(pcm: pcm, hardwareRate: outputSampleRate)
+        do {
+            try backend.prepare()
+        } catch DSDLiveError.hardwareFaster(let rate) {
+            DiagnosticsLog.log("rate", "session said \(outputSampleRate.map { String(Int($0)) } ?? "unknown") Hz but the output runs at \(Int(rate)) Hz — playing at the file's full rate")
+            outputSampleRate = rate
+            backend.stop()
+            backend = DSDLivePlayback(pcm: pcm, hardwareRate: rate)
+            do { try backend.prepare() } catch { backend.stop(); throw error }
+        } catch {
+            backend.stop()
+            throw error
+        }
         return backend
     }
 
@@ -1390,9 +1409,8 @@ final class AudioPlayer: NSObject, ObservableObject {
             DiagnosticsLog.log("stream", "\(ext) stream cancelled while setting the output rate")
             return false
         }
-        let backend = DSDLivePlayback(pcm: pcm, hardwareRate: outputSampleRate)
-        do { try backend.prepare() } catch {
-            backend.stop()
+        let backend: DSDLivePlayback
+        do { backend = try preparedPCMBackend(pcm) } catch {
             lastStreamFailure = error.localizedDescription
             DiagnosticsLog.log("stream", "\(ext) engine could not start (output \(outputSampleRate.map { Int($0) } ?? 0) Hz): \(error.localizedDescription)")
             return false

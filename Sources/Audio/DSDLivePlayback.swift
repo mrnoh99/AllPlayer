@@ -264,12 +264,15 @@ struct PCMSource {
 enum DSDLiveError: LocalizedError {
     case rateMismatch(Double, Double)
     case engine(String)
+    /// The engine runs faster than the rate this PCM source was reduced for (the session had reported an older rate).
+    case hardwareFaster(Double)
 
     var errorDescription: String? {
         switch self {
         case .rateMismatch(let hardware, let wanted):
             return "The output runs at \(Int(hardware)) Hz, not the \(Int(wanted)) Hz DoP needs."
         case .engine(let reason): return "Audio engine: \(reason)"
+        case .hardwareFaster(let rate): return "The output actually runs at \(Int(rate)) Hz."
         }
     }
 }
@@ -473,6 +476,13 @@ final class DSDLivePlayback: PlaybackBackend {
         }
         try startEngineIfNeeded()
         let hardware = engine.outputNode.outputFormat(forBus: 0).sampleRate
+        // The file was reduced because the session reported a slower output, but the running engine is at the
+        // file's own rate (a USB DAC that switched after that reading): stop before reading anything so the
+        // caller can rebuild the source without the reduction.
+        if pcm != nil, decimation > 1, hardware >= Double(plan.outputRate * decimation) - 1 {
+            shutDown()
+            throw DSDLiveError.hardwareFaster(hardware)
+        }
         if plan.useDoP, abs(hardware - Double(plan.outputRate)) > 1 {
             shutDown()
             throw DSDLiveError.rateMismatch(hardware, Double(plan.outputRate))
