@@ -166,6 +166,9 @@ final class MultipeerService: NSObject, ObservableObject {
     /// 백그라운드에 오래 있다 돌아왔을 때: LAN 연결과 광고·탐색을 새로 만든다.
     /// 멈춘 동안 소켓이 죽었어도 "연결됨"으로 남아 있거나, 광고(listener)가 시스템에 의해 걷혀도 객체만 남아 있을 수 있어서
     /// `wakeUp()` 의 "끊겨 있을 때만" 조건으로는 복구되지 않는다. Multipeer 연결은 그대로 둔다.
+    /// LAN 광고가 올라와 있는지(점검 주기 판단용)
+    var lanIsReady: Bool { lan.isReady }
+
     func refreshLANAfterBackground() {
         runOnMain {
             guard self.myRole != .unset else { return }
