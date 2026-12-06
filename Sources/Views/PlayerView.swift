@@ -156,6 +156,7 @@ struct PlayerView: View {
             VStack(spacing: 18) {
                 artworkView
                 infoRow
+                formatBadge
                 scrubber
                 transportControls
                 bottomRow(proxy)
@@ -453,6 +454,29 @@ struct PlayerView: View {
         .frame(maxWidth: 380, maxHeight: 380)
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .shadow(color: .black.opacity(0.3), radius: 22, y: 10)
+    }
+
+    /// 재생 중인 음원 형식 배지(파일: "FLAC · 96 kHz" / Apple Music)
+    private var badgeLabel: String? {
+        // Apple Music 의 실제 샘플레이트는 별도 프로세스라 알 수 없어 형식 없이 이름만 보인다
+        if amNow != nil { return "Apple Music" }
+        guard let t = player.currentTrack else { return nil }
+        var text = AudioFormatReader.badgeText(path: t.path, sampleRate: t.sampleRate,
+                                               dsdLabel: player.dopLabel ?? player.dsdPCMLabel,
+                                               isDoP: player.isDoPPlayback)
+        if let text, let r = player.rateReduction { text += " → " + AudioFormatReader.formatSampleRate(r.to) }
+        return text
+    }
+
+    @ViewBuilder private var formatBadge: some View {
+        if let text = badgeLabel {
+            Text(text)
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.25)))
+        }
     }
 
     private var infoRow: some View {

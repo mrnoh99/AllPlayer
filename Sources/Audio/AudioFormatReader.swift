@@ -40,6 +40,17 @@ enum AudioFormatReader {
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 
+    /// 재생 화면의 작은 배지 글자: "FLAC · 96 kHz", "DSD64 · DoP" 등(리모컨에도 같은 문자열을 보낸다).
+    static func badgeText(path: String, sampleRate: Double?, dsdLabel: String?, isDoP: Bool) -> String? {
+        if let dsd = dsdLabel, !dsd.isEmpty { return isDoP ? dsd + " · DoP" : dsd }
+        let ext = (path as NSString).pathExtension.uppercased()
+        let codec = ext == "AIF" ? "AIFF" : ext
+        var parts: [String] = []
+        if !codec.isEmpty { parts.append(codec) }
+        if let sampleRate { parts.append(formatSampleRate(sampleRate)) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     static func formatSampleRate(_ hz: Double) -> String {
         if hz >= 1000 {
             let khz = hz / 1000
