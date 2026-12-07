@@ -684,6 +684,10 @@ final class AppleMusicHost: ObservableObject {
 
     private func noteMacPlaybackFlip(_ np: NowPlayingMessage) {
         defer { macLastWasPlaying = np.isPlaying }
+        if np.isPlaying != macLastWasPlaying {
+            let sinceUser = Date().timeIntervalSince(lastUserPauseAt)
+            AppLog.shared.add("대기열", "Mac: ‘\(np.title)’ 재생 상태 \(macLastWasPlaying ? "재생→멈춤" : "멈춤→재생") (예약 \(chainPending?() == true ? "있음" : "없음"), 유예 \(inAppleMusicStartGrace ? "중" : "아님"), 마지막 곡 \(macIsLastInManagedQueue(np) ? "예" : "아니오"), 사용자 조작 \(Int(min(sinceUser, 999)))초 전)")
+        }
         guard macLastWasPlaying, !np.isPlaying, chainPending?() == true, !inAppleMusicStartGrace,
               macIsLastInManagedQueue(np), Date().timeIntervalSince(lastUserPauseAt) > 3 else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
