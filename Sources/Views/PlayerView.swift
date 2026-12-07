@@ -786,7 +786,7 @@ struct PlayerView: View {
                 .background(Color.accentColor.opacity(0.15), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
 
-            if upcoming.isEmpty {
+            if upcoming.isEmpty && remoteServer.chain.isEmpty {
                 VStack {
                     Spacer()
                     Text("No upcoming tracks")
@@ -830,9 +830,44 @@ struct PlayerView: View {
                     .onMove { source, destination in
                         moveUpcoming(from: source, to: destination)
                     }
+                    chainBlock
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
+            }
+        }
+    }
+
+    /// 오른쪽 열에도 "이어서 재생 예정"(다른 엔진으로 이어질 곡)을 보여, 대기열 화면에 가지 않아도 전체 순서가 보이게 한다.
+    @ViewBuilder private var chainBlock: some View {
+        let items = remoteServer.chain
+        if !items.isEmpty {
+            Section {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    HStack(spacing: 6) {
+                        Button {
+                            Task { @MainActor in remoteServer.chainPlay(id: item.id, fromHere: true) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(item.file?.title ?? item.music?.title ?? "").lineLimit(1)
+                                Text(item.file != nil ? "파일" : (item.music?.artist ?? "Apple Music"))
+                                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        QueueRowMenu(
+                            onPlayNow: { remoteServer.chainPlay(id: item.id, fromHere: false) },
+                            onMoveUp: index > 0 ? { remoteServer.chainMove(id: item.id, to: index - 1) } : nil,
+                            onMoveDown: index < items.count - 1 ? { remoteServer.chainMove(id: item.id, to: index + 1) } : nil,
+                            onRemove: { remoteServer.chainRemove([item.id]) }
+                        )
+                    }
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                }
+            } header: {
+                Text("이어서 재생 예정 (\(items.count)곡)").font(.subheadline.weight(.semibold)).textCase(nil)
             }
         }
     }
