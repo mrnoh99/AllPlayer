@@ -211,7 +211,12 @@ final class AppleMusicHost: ObservableObject {
 
     /// 대기열 화면용: 지금 곡과 뒤에 남은 곡(읽기만 한다)
     func uiCurrentAndUpcoming() -> (current: QueueEntry, upcoming: [QueueEntry])? {
-        appleMusicActive ? library.currentAndUpcoming() : nil
+        guard appleMusicActive else { return nil }
+        if let r = library.currentAndUpcoming() { return r }
+        // Mac: systemMusicPlayer 가 곡을 못 돌려줘도 화면에 올라온 곡은 대기열에 보인다
+        guard let np = nowPlaying, !np.title.isEmpty, np.title != "재생 중인 곡 없음" else { return nil }
+        let id = np.itemID ?? np.storeID.map { QueueLogic.storePrefix + $0 } ?? "np:" + np.title
+        return (QueueEntry(id: id, title: np.title, artist: np.artist.isEmpty ? nil : np.artist, storeID: np.storeID), [])
     }
 
     /// Apple Music 에 듣던(또는 일시정지한) 곡이 있는가
@@ -667,13 +672,23 @@ final class AppleMusicHost: ObservableObject {
     /// Mac 에서는 systemMusicPlayer 의 재생 상태·곡·위치를 믿을 수 없어 기존 끝 감지(폴링·끝 임박 예약)가 동작하지 않는다.
     /// 곡 정보에서 '재생 중 → 멈춤'으로 바뀌었고, 사용자가 멈춘 것이 아니며, 관리 대기열의 마지막 곡이고 예약 구간이 있으면
     /// 끝난 것으로 보고 예약된 구간으로 넘어간다(잠깐 기다려 다시 확인한다).
+    /// Mac 은 systemMusicPlayer.nowPlayingItem 이 비어 있어 library.hasMoreAfterCurrent 가 늘 true(모름)가 된다 —
+    /// 그래서 화면에 올라온 곡 제목으로 관리 대기열에서 위치를 찾는다. 못 찾거나 대기열이 비었으면 마지막으로 본다.
+    private func macIsLastInManagedQueue(_ np: NowPlayingMessage) -> Bool {
+        let q = library.managedQueue
+        guard !q.isEmpty else { return true }
+        let t = np.title.lowercased()
+        guard let i = q.lastIndex(where: { $0.title.lowercased() == t }) else { return true }
+        return i + 1 >= q.count
+    }
+
     private func noteMacPlaybackFlip(_ np: NowPlayingMessage) {
         defer { macLastWasPlaying = np.isPlaying }
         guard macLastWasPlaying, !np.isPlaying, chainPending?() == true, !inAppleMusicStartGrace,
-              !library.hasMoreAfterCurrent, Date().timeIntervalSince(lastUserPauseAt) > 3 else { return }
+              macIsLastInManagedQueue(np), Date().timeIntervalSince(lastUserPauseAt) > 3 else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
             guard let self, self.music.current?.isPlaying != true, self.chainPending?() == true,
-                  !self.library.hasMoreAfterCurrent, Date().timeIntervalSince(self.lastUserPauseAt) > 3 else { return }
+                  self.macIsLastInManagedQueue(np), Date().timeIntervalSince(self.lastUserPauseAt) > 3 else { return }
             self.appleMusicWasPlaying = false
             self.queueEndCheck?.cancel()
             AppLog.shared.add("대기열", "Mac: Apple Music 재생이 멈춤(마지막 곡) — 끝난 것으로 보고 예약된 구간으로 넘어감")
