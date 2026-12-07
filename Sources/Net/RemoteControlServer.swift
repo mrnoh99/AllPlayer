@@ -155,8 +155,12 @@ final class RemoteControlServer: ObservableObject {
         }
     }
 
+    /// 파일이 재생 중일 때 systemMusicPlayer 를 미리 준비하면 오디오 세션이 끼어들어 파일 소리가 곡 끝 전에 끊기는
+    /// 증상이 보고되어(아이패드) 끈다. 다시 켜려면 기기에서 끊김이 없는지 확인한 뒤 true 로 바꾼다.
+    static let prefetchWhileFilePlaying = false
+
     private func prefetchTick() {
-        guard player.isPlaying, player.repeatMode == .off,
+        guard Self.prefetchWhileFilePlaying, player.isPlaying, player.repeatMode == .off,
               let idx = player.currentIndex, idx == player.queue.count - 1,
               player.duration > 0, player.duration - player.currentTime < 8,
               chain.first?.music != nil else { return }
