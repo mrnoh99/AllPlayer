@@ -141,6 +141,7 @@ final class RemoteControlServer: ObservableObject {
         let engine = Self.engine(of: first)
         var run: [RemoteChainItem] = []
         while let f = chain.first, Self.engine(of: f) == engine { run.append(chain.removeFirst()) }
+        AppLog.shared.add("대기열", "예약 구간으로 넘어감 — \(engine == .files ? "파일" : "Apple Music") \(run.count)곡, 남은 예약 \(chain.count)곡")
         broadcastChain()
         startRun(run)
     }
@@ -905,6 +906,7 @@ extension RemoteControlServer {
 
     func startRun(_ run: [RemoteChainItem]) {
         guard let first = run.first else { return }
+        AppLog.shared.add("대기열", "구간 시작 — \(Self.engine(of: first) == .files ? "파일" : "Apple Music") \(run.count)곡")
         switch Self.engine(of: first) {
         case .files:
             engineHint = (.files, Date())
