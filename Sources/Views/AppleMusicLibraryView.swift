@@ -396,13 +396,21 @@ private struct LibCollectionScreen: View {
     @EnvironmentObject private var remoteServer: RemoteControlServer
     @EnvironmentObject private var player: AudioPlayer
     @State private var searchText = ""
+    /// 사용자 지정 순서(곡 ID 목록). 비어 있으면 기본 순서. 기기에 저장한다.
+    @State private var order: [String] = []
+    @State private var editMode: EditMode = .inactive
+    private var orderKey: String { "libOrder.\(ref.category.rawValue).\(ref.id)" }
 
     private var request: LibraryRequest { LibraryRequest(category: ref.category, collectionID: ref.id) }
     private var actions: BrowseActions {
         BrowseActions(appleMusic: appleMusic, remoteServer: remoteServer, player: player)
     }
-    private var items: [LibraryItem] { store.lists[request]?.items ?? [] }
-    private var showNumbers: Bool { ref.category == .albums }
+    /// 사용자 지정 순서를 적용한 목록(재생도 이 순서를 따른다)
+    private var items: [LibraryItem] {
+        CustomOrder.apply(store.lists[request]?.items ?? [], order: order, id: { $0.id })
+    }
+    private var showNumbers: Bool { ref.category == .albums && order.isEmpty }
+    private var searching: Bool { !searchText.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -412,11 +420,15 @@ private struct LibCollectionScreen: View {
                     Text(err).font(.subheadline).foregroundStyle(.secondary).padding(32)
                     Spacer(minLength: 0)
                 } else {
-                    let rows = libFilter(list.items, searchText)
-                    List(rows) { item in
-                        LibSongRow(item: item, showNumber: showNumbers, play: { playFrom(item) })
+                    let rows = libFilter(items, searchText)
+                    List {
+                        ForEach(rows) { item in
+                            LibSongRow(item: item, showNumber: showNumbers, play: { playFrom(item) })
+                        }
+                        .onMove(perform: searching ? nil : moveRows)
                     }
                     .listStyle(.plain)
+                    .environment(\.editMode, $editMode)
                 }
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -425,8 +437,40 @@ private struct LibCollectionScreen: View {
         .navigationTitle(ref.title)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "곡 검색")
-        .onAppear { store.load(request) }
+        .onAppear {
+            order = UserDefaults.standard.stringArray(forKey: orderKey) ?? []
+            store.load(request)
+        }
         .refreshable { await store.refresh(request) }
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button {
+                        withAnimation { editMode = editMode.isEditing ? .inactive : .active }
+                    } label: {
+                        Label(editMode.isEditing ? "순서 편집 끝내기" : "내 순서로 정렬(끌어서 이동)", systemImage: "arrow.up.arrow.down")
+                    }
+                    .disabled(items.isEmpty || searching)
+                    if !order.isEmpty {
+                        Button(role: .destructive) { saveOrder([]) } label: {
+                            Label("기본 순서로 되돌리기", systemImage: "arrow.counterclockwise")
+                        }
+                    }
+                } label: { Image(systemName: order.isEmpty ? "ellipsis.circle" : "ellipsis.circle.fill") }
+            }
+        }
+    }
+
+    private func saveOrder(_ ids: [String]) {
+        order = ids
+        if ids.isEmpty { UserDefaults.standard.removeObject(forKey: orderKey) }
+        else { UserDefaults.standard.set(ids, forKey: orderKey) }
+    }
+
+    private func moveRows(from source: IndexSet, to destination: Int) {
+        var ids = items.map(\.id)
+        ids.move(fromOffsets: source, toOffset: destination)
+        saveOrder(ids)
     }
 
     private var header: some View {
@@ -469,7 +513,8 @@ private struct LibCollectionScreen: View {
             actions.playEntriesNow(entries)
             return
         }
-        actions.playLibrary(PlayLibraryRequest(category: ref.category, collectionID: ref.id, shuffle: shuffle))
+        actions.playLibrary(PlayLibraryRequest(category: ref.category, collectionID: ref.id, shuffle: shuffle,
+                                               orderedIDs: order.isEmpty ? nil : order))
     }
 
     private func playFrom(_ item: LibraryItem) {
@@ -477,7 +522,8 @@ private struct LibCollectionScreen: View {
             actions.playEntriesNow(Array(items[start...]).map(libEntry))
             return
         }
-        actions.playLibrary(PlayLibraryRequest(category: ref.category, collectionID: ref.id, itemID: item.id))
+        actions.playLibrary(PlayLibraryRequest(category: ref.category, collectionID: ref.id, itemID: item.id,
+                                               orderedIDs: order.isEmpty ? nil : order))
     }
 }
 
@@ -489,6 +535,14 @@ private struct LibSongRow: View {
     @EnvironmentObject private var appleMusic: AppleMusicHost
     @EnvironmentObject private var remoteServer: RemoteControlServer
     @EnvironmentObject private var player: AudioPlayer
+    @EnvironmentObject private var store: LocalLibraryStore
+    @State private var toast: String?
+
+    private var playlistsRequest: LibraryRequest { LibraryRequest(category: .playlists) }
+    /// 곡을 담을 수 있는 플레이리스트(폴더 제외)
+    private var playlists: [LibraryItem] {
+        (store.lists[playlistsRequest]?.items ?? []).filter { $0.isFolder != true }
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -521,10 +575,40 @@ private struct LibSongRow: View {
                 Button { enqueue(next: false) } label: {
                     Label("대기열에 추가", systemImage: "text.line.last.and.arrowtriangle.forward")
                 }
+                Divider()
+                if let sid = item.favoriteStoreID {
+                    let loved = appleMusic.uiIsFavorite(sid)
+                    Button { Haptics.tap(); appleMusic.uiToggleFavorite(storeID: sid, title: item.title) } label: {
+                        Label(loved ? "즐겨찾기 해제" : "즐겨찾기에 추가", systemImage: loved ? "star.slash" : "star")
+                    }
+                }
+                if let albumID = item.albumID, !albumID.isEmpty {
+                    NavigationLink(value: LibCollectionRef(category: .albums, id: albumID,
+                                                           title: item.albumTitle ?? "앨범", subtitle: item.artistName)) {
+                        Label("앨범 전체 보기", systemImage: "square.stack")
+                    }
+                }
+                Menu {
+                    if playlists.isEmpty {
+                        Text("플레이리스트가 없습니다")
+                    }
+                    ForEach(playlists) { list in
+                        Button(list.title) { addToPlaylist(list) }
+                    }
+                } label: { Label("플레이리스트에 추가", systemImage: "music.note.list") }
             } label: {
                 Image(systemName: "ellipsis").foregroundStyle(.secondary).frame(width: 36, height: 40).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+        }
+        .onAppear { store.load(playlistsRequest) }
+    }
+
+    private func addToPlaylist(_ list: LibraryItem) {
+        Haptics.tap()
+        appleMusic.library.addToPlaylist(itemID: item.id, playlistID: list.id, storeID: item.storeID) { ok in
+            Haptics.tap()
+            AppLog.shared.add("보관함", ok ? "‘\(item.title)’을(를) ‘\(list.title)’에 추가함" : "‘\(list.title)’에 추가하지 못함")
         }
     }
 

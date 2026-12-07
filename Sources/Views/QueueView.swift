@@ -311,7 +311,7 @@ struct QueueRow: View {
 
 /// The trailing ••• action menu for a queue row, kept separate from the row's
 /// play-tap area so it reliably opens on every platform.
-private struct QueueRowMenu: View {
+struct QueueRowMenu: View {
     var isFavorite: Bool = false
     var onPlayNow: (() -> Void)? = nil
     var onMoveUp: (() -> Void)? = nil
