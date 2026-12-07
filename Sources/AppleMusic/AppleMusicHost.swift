@@ -182,6 +182,7 @@ final class AppleMusicHost: ObservableObject {
     }
 
     /// 이 화면의 다음/이전 버튼: 리모컨 명령과 같은 경로를 거쳐, Apple Music 대기열 끝에서 '이어서 재생 예정'으로 넘어가게 한다
+    func uiTogglePlayPause() { lastUserPauseAt = Date(); music.togglePlayPause() }
     func uiNext() { handle(CommandMessage(command: .next)) }
     func uiPrev() { handle(CommandMessage(command: .prev)) }
 
@@ -336,6 +337,7 @@ final class AppleMusicHost: ObservableObject {
             // (osascript·MediaRemote·NowPlayingCenter)에 이 앱의 파일 재생이 잡혀 Apple Music 곡으로 오인된다.
             // Apple Music 이 시작되면 appleMusicWillStart 가 먼저 파일을 멈추므로 정상 재생은 막히지 않는다.
             if self.fileEngineIsActive?() == true { return }
+            if Platform.isMacLike { self.noteMacPlaybackFlip(np) }
             let enriched = self.enrichNowPlaying(np)
             self.noteAppleMusicItemChange(itemID: enriched.itemID, storeID: enriched.storeID)
             self.library.noteNowPlaying(itemID: enriched.itemID, storeID: enriched.storeID,
@@ -392,6 +394,7 @@ final class AppleMusicHost: ObservableObject {
 
     private func handle(_ cmd: CommandMessage) {
         let sp = MPMusicPlayerController.systemMusicPlayer
+        if cmd.command == .pause || cmd.command == .playPause { lastUserPauseAt = Date() }
         if cmd.command != .playPause || sp.playbackState != .playing { yieldFileEngineIfNeeded(for: cmd.command) }
         switch cmd.command {
         case .play:       music.play()
@@ -630,6 +633,29 @@ final class AppleMusicHost: ObservableObject {
         queueEndCheck?.cancel()
         AppLog.shared.add("대기열", "Apple Music 재생 끝 감지(폴링) — 예약된 구간으로 넘어감")
         fireAppleMusicQueueFinished()
+    }
+
+    // MARK: - Mac: 재생이 끝났는지 알려 주는 값이 없을 때의 대체 감지
+
+    private var macLastWasPlaying = false
+    /// 사용자가 이 앱에서 멈춤/재생을 누른 시각(직접 멈춘 것과 곡이 끝나 멈춘 것을 구별하려고 쓴다)
+    private var lastUserPauseAt = Date.distantPast
+
+    /// Mac 에서는 systemMusicPlayer 의 재생 상태·곡·위치를 믿을 수 없어 기존 끝 감지(폴링·끝 임박 예약)가 동작하지 않는다.
+    /// 곡 정보에서 '재생 중 → 멈춤'으로 바뀌었고, 사용자가 멈춘 것이 아니며, 관리 대기열의 마지막 곡이고 예약 구간이 있으면
+    /// 끝난 것으로 보고 예약된 구간으로 넘어간다(잠깐 기다려 다시 확인한다).
+    private func noteMacPlaybackFlip(_ np: NowPlayingMessage) {
+        defer { macLastWasPlaying = np.isPlaying }
+        guard macLastWasPlaying, !np.isPlaying, chainPending?() == true, !inAppleMusicStartGrace,
+              !library.hasMoreAfterCurrent, Date().timeIntervalSince(lastUserPauseAt) > 3 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, self.music.current?.isPlaying != true, self.chainPending?() == true,
+                  !self.library.hasMoreAfterCurrent, Date().timeIntervalSince(self.lastUserPauseAt) > 3 else { return }
+            self.appleMusicWasPlaying = false
+            self.queueEndCheck?.cancel()
+            AppLog.shared.add("대기열", "Mac: Apple Music 재생이 멈춤(마지막 곡) — 끝난 것으로 보고 예약된 구간으로 넘어감")
+            self.fireAppleMusicQueueFinished()
+        }
     }
 
     /// 곡이 바뀌었는데 이 앱이 관리하는 대기열 밖의 곡이면(마지막 곡이 끝나 시스템이 자동 재생·다음 곡으로 넘어간 경우),
