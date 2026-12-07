@@ -181,6 +181,29 @@ final class AppleMusicHost: ObservableObject {
         handle(CommandMessage(command: .playLibrary, play: request))
     }
 
+    /// 대기열 모두 지우기(Apple Music 쪽): 재생을 멈추고 대기열 기록을 비운다. 화면과 리모컨에도 '재생 중인 곡 없음'을 알린다.
+    func uiClearAppleMusic() {
+        handoffWork?.cancel(); handoffWork = nil
+        queueEndCheck?.cancel()
+        appleMusicWasPlaying = false
+        lastUserPauseAt = Date()          // 멈춘 것을 곡 끝으로 오인해 예약 구간으로 넘어가지 않게
+        let sp = MPMusicPlayerController.systemMusicPlayer
+        sp.stop()
+        library.clearManagedQueue()
+        appleMusicActive = false
+        nowPlaying = nil
+        library.onQueueChanged?()
+        music.invalidateAndRefresh()
+    }
+
+    /// 지금 소리를 내는 Apple Music 곡은 그대로 두고 그 뒤에 남은 곡만 비운다.
+    func uiTrimAppleMusicToCurrent() {
+        handoffWork?.cancel(); handoffWork = nil
+        guard let cur = library.currentAndUpcoming()?.current ?? currentFromNowPlaying() else { return }
+        if !library.setQueueOrder([cur.id]) { library.replaceManagedQueue([cur]) }
+        library.onQueueChanged?()
+    }
+
     /// 이 화면의 다음/이전 버튼: 리모컨 명령과 같은 경로를 거쳐, Apple Music 대기열 끝에서 '이어서 재생 예정'으로 넘어가게 한다
     func uiTogglePlayPause() { lastUserPauseAt = Date(); music.togglePlayPause() }
     func uiNext() { handle(CommandMessage(command: .next)) }
