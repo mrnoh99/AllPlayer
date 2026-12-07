@@ -700,16 +700,44 @@ final class AppleMusicHost: ObservableObject {
         }
     }
 
+    // MARK: Mac 진행 막대 추정
+    // Mac 에서는 systemMusicPlayer 가 재생 위치·길이를 주지 않는다. 길이는 카탈로그 정보(MusicKit)에서 얻고,
+    // 경과 시간은 곡이 바뀐 뒤 '재생 중'이던 시간을 세어 추정한다(건너뛰기·되감기는 알 수 없어 오차가 생길 수 있다).
+    private var macEstimateKey: String?
+    private var macEstimateElapsed: Double = 0
+    private var macEstimateAt = Date()
+
+    private func estimatedMacPosition() -> PlaybackPosition? {
+        guard Platform.isMacLike, appleMusicActive, !(fileEngineIsActive?() ?? false),
+              let np = nowPlaying, !np.title.isEmpty else { macEstimateKey = nil; return nil }
+        let key = trackKey(np)
+        let now = Date()
+        if key != macEstimateKey {
+            macEstimateKey = key
+            macEstimateElapsed = 0
+        } else if np.isPlaying {
+            macEstimateElapsed += min(now.timeIntervalSince(macEstimateAt), 2)
+        }
+        macEstimateAt = now
+        guard let dur = np.catalog?.durationSeconds, dur > 0 else { return nil }
+        return PlaybackPosition(elapsed: min(macEstimateElapsed, dur), duration: dur, isPlaying: np.isPlaying)
+    }
+
     private func sendPosition() {
         guard started else { return }
         let sp = MPMusicPlayerController.systemMusicPlayer
         pollAppleMusicQueueEnd()
-        guard let item = sp.nowPlayingItem else { return }
-        let dur = item.playbackDuration
-        guard dur > 0 else { return }
-        let pos = PlaybackPosition(elapsed: sp.currentPlaybackTime,
-                                   duration: dur,
+        let pos: PlaybackPosition
+        if let item = sp.nowPlayingItem, item.playbackDuration > 0 {
+            macEstimateKey = nil
+            pos = PlaybackPosition(elapsed: sp.currentPlaybackTime,
+                                   duration: item.playbackDuration,
                                    isPlaying: sp.playbackState == .playing)
+        } else if let est = estimatedMacPosition() {
+            pos = est
+        } else {
+            return
+        }
         if !isInBackgroundUI { playback = pos }   // 백그라운드에서는 화면용 값을 바꾸지 않는다(리모컨에는 계속 보낸다)
         if multipeer.isConnected {
             multipeer.send(Packet(position: pos), reliable: false)
