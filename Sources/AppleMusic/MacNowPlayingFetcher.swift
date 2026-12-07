@@ -176,7 +176,8 @@ final class MacNowPlayingFetcher {
             let code = (error["NSAppleScriptErrorNumber"] as? NSNumber)?.intValue ?? 0
             let message = (error["NSAppleScriptErrorMessage"] as? String) ?? "알 수 없는 오류"
             MacAutomationStatus.denied = (code == -1743)
-            AppLog.shared.add("Mac", "AppleScript 오류 \(code): \(message)")
+            // -600: Music 앱이 꺼져 있음 — 1초마다 반복되므로 로그에 남기지 않는다(진단 화면이 묻힘)
+            if code != -600 { AppLog.shared.add("Mac", "AppleScript 오류 \(code): \(message)") }
             return nil
         }
         MacAutomationStatus.denied = false
