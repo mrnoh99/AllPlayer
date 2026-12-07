@@ -91,7 +91,7 @@ struct QueueView: View {
 
                     Button(role: .destructive) {
                         editMode = .inactive
-                        player.clearQueue()
+                        clearFileQueue()
                     } label: {
                         Label("Clear", systemImage: "trash")
                     }
@@ -105,16 +105,21 @@ struct QueueView: View {
     }
 
     /// 지금 소리를 내는 곡(파일 또는 Apple Music)은 계속 재생하고, 나머지를 모두 비운다. 재생 중인 곡이 없으면 전부 비운다.
-    private func clearAll() {
-        editMode = .inactive
-        let fileLive = player.isPlaying || player.isLoading
-        let amLive = !fileLive && appleMusic.appleMusicActive && appleMusic.nowPlaying?.isPlaying == true
-        if fileLive, let cur = player.currentIndex {
+    /// 파일 대기열 지우기: 지금 소리를 내는 파일 곡은 계속 재생하고 나머지만 비운다. 재생 중이 아니면 전부 비운다.
+    private func clearFileQueue() {
+        if player.isPlaying || player.isLoading, let cur = player.currentIndex {
             let others = IndexSet(player.queue.indices.filter { $0 != cur })
             if !others.isEmpty { player.removeFromQueue(at: others) }
         } else {
             player.clearQueue()
         }
+    }
+
+    private func clearAll() {
+        editMode = .inactive
+        let fileLive = player.isPlaying || player.isLoading
+        let amLive = !fileLive && appleMusic.appleMusicActive && appleMusic.nowPlaying?.isPlaying == true
+        clearFileQueue()
         if amLive { appleMusic.uiTrimAppleMusicToCurrent() } else { appleMusic.uiClearAppleMusic() }
         remoteServer.chainClear()
     }
