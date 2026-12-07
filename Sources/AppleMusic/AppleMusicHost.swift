@@ -222,7 +222,11 @@ final class AppleMusicHost: ObservableObject {
     /// Apple Music 에 듣던(또는 일시정지한) 곡이 있는가
     /// Mac 에서는 systemMusicPlayer 가 Music 앱의 곡을 못 돌려주는 일이 있어, 화면에 올라온 곡 정보(nowPlaying)도 함께 본다.
     func chainHasCurrent() -> Bool {
-        MPMusicPlayerController.systemMusicPlayer.nowPlayingItem != nil || currentFromNowPlaying() != nil
+        if MPMusicPlayerController.systemMusicPlayer.nowPlayingItem != nil || currentFromNowPlaying() != nil { return true }
+        // Mac: 화면에 곡 제목만 올라오고 곡 번호·ID 가 없는 경우도 '듣던 곡이 있음'이다.
+        // 아니라고 하면 '다음에 재생'으로 추가한 파일이 곧바로 재생을 시작해 버린다.
+        guard appleMusicActive, let np = nowPlaying else { return false }
+        return !np.title.isEmpty && np.title != "재생 중인 곡 없음"
     }
 
     /// 화면(리모컨)에 올라와 있는 Apple Music 곡 정보로 만든 지금 곡. Apple Music 이 지금 엔진일 때만.
