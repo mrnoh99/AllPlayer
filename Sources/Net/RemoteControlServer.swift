@@ -538,7 +538,13 @@ final class RemoteControlServer: ObservableObject {
             player.removeFromQueue(at: offsets)
 
         case .clearQueue:
-            player.clearQueue()
+            // 지금 소리를 내는 곡은 계속 재생하고 나머지만 비운다(아이패드 화면의 '모두 지우기'와 같다). 재생 중이 아니면 전부 비운다.
+            if player.isPlaying || player.isLoading, let cur = player.currentIndex {
+                let others = IndexSet(player.queue.indices.filter { $0 != cur })
+                if !others.isEmpty { player.removeFromQueue(at: others) }
+            } else {
+                player.clearQueue()
+            }
 
         case .moveQueue(let from, let to):
             guard let offsets = QueueIndex.offsets(from, within: player.queue.count) else { return }
