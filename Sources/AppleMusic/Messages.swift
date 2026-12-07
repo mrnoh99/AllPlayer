@@ -352,6 +352,14 @@ struct CatalogInfo: Codable, Equatable {
 }
 
 extension CatalogInfo {
+    /// 배지용 한 단어: 제공 음질 중 가장 높은 것(하이레스 무손실 > 무손실). 그 밖에는 nil.
+    var badgeQuality: String? {
+        guard let v = audioVariants?.map({ $0.lowercased() }) else { return nil }
+        if v.contains(where: { $0.contains("hires") || $0.contains("highres") }) { return "하이레스 무손실" }
+        if v.contains(where: { $0.contains("lossless") }) { return "무손실" }
+        return nil
+    }
+
     /// 제공 음질을 한국어로 요약. 값이 없으면 nil.
     var qualityText: String? {
         guard let v = audioVariants, !v.isEmpty else { return nil }
