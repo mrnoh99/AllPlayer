@@ -846,6 +846,9 @@ final class MusicLibraryProvider {
     private var preparedEntries: [QueueEntry]?
 
     /// 대기열 모두 지우기: 이 앱이 만든 대기열 기록과 미리 준비한 대기열을 비운다.
+    /// 시스템 큐를 직접 바꾸지 못할 때(Mac 등) 이 앱이 아는 대기열 기록만 지금 곡으로 줄인다.
+    func replaceManagedQueue(_ entries: [QueueEntry]) { managedQueue = entries }
+
     func clearManagedQueue() {
         preparedEntries = nil
         managedQueue = []

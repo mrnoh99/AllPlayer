@@ -37,15 +37,10 @@ struct QueueView: View {
             }
         }
         .confirmationDialog("대기열을 모두 지울까요?", isPresented: $confirmClearAll, titleVisibility: .visible) {
-            Button("모두 지우기(재생도 멈춤)", role: .destructive) {
-                editMode = .inactive
-                player.clearQueue()
-                appleMusic.uiClearAppleMusic()
-                remoteServer.chainClear()
-            }
+            Button("모두 지우기", role: .destructive) { clearAll() }
             Button("취소", role: .cancel) {}
         } message: {
-            Text("파일 대기열, Apple Music, 이어서 재생 예정을 모두 비웁니다.")
+            Text("지금 재생 중인 곡은 그대로 두고, 나머지 파일 대기열·Apple Music·이어서 재생 예정을 비웁니다.")
         }
         .onChange(of: player.queue.isEmpty) { _, isEmpty in
             if isEmpty { editMode = .inactive }
@@ -109,6 +104,21 @@ struct QueueView: View {
         }
     }
 
+    /// 지금 소리를 내는 곡(파일 또는 Apple Music)은 계속 재생하고, 나머지를 모두 비운다. 재생 중인 곡이 없으면 전부 비운다.
+    private func clearAll() {
+        editMode = .inactive
+        let fileLive = player.isPlaying || player.isLoading
+        let amLive = !fileLive && appleMusic.appleMusicActive && appleMusic.nowPlaying?.isPlaying == true
+        if fileLive, let cur = player.currentIndex {
+            let others = IndexSet(player.queue.indices.filter { $0 != cur })
+            if !others.isEmpty { player.removeFromQueue(at: others) }
+        } else {
+            player.clearQueue()
+        }
+        if amLive { appleMusic.uiTrimAppleMusicToCurrent() } else { appleMusic.uiClearAppleMusic() }
+        remoteServer.chainClear()
+    }
+
     // MARK: - Apple Music (지금 재생 중이면 그 곡과 남은 곡)
 
     @ViewBuilder
@@ -123,7 +133,10 @@ struct QueueView: View {
                 HStack {
                     Text("Apple Music 재생 중 (\(am.upcoming.count + 1)곡)").font(.headline).textCase(nil)
                     Spacer()
-                    Button(role: .destructive) { appleMusic.uiClearAppleMusic() } label: {
+                    Button(role: .destructive) {
+                        if appleMusic.nowPlaying?.isPlaying == true { appleMusic.uiTrimAppleMusicToCurrent() }
+                        else { appleMusic.uiClearAppleMusic() }
+                    } label: {
                         Label("Clear", systemImage: "trash")
                     }
                     .labelStyle(.iconOnly)

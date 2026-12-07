@@ -196,6 +196,14 @@ final class AppleMusicHost: ObservableObject {
         music.invalidateAndRefresh()
     }
 
+    /// 지금 소리를 내는 Apple Music 곡은 그대로 두고 그 뒤에 남은 곡만 비운다.
+    func uiTrimAppleMusicToCurrent() {
+        handoffWork?.cancel(); handoffWork = nil
+        guard let cur = library.currentAndUpcoming()?.current ?? currentFromNowPlaying() else { return }
+        if !library.setQueueOrder([cur.id]) { library.replaceManagedQueue([cur]) }
+        library.onQueueChanged?()
+    }
+
     /// 이 화면의 다음/이전 버튼: 리모컨 명령과 같은 경로를 거쳐, Apple Music 대기열 끝에서 '이어서 재생 예정'으로 넘어가게 한다
     func uiNext() { handle(CommandMessage(command: .next)) }
     func uiPrev() { handle(CommandMessage(command: .prev)) }
