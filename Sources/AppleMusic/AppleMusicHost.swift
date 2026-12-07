@@ -181,6 +181,10 @@ final class AppleMusicHost: ObservableObject {
         handle(CommandMessage(command: .playLibrary, play: request))
     }
 
+    /// 이 화면의 다음/이전 버튼: 리모컨 명령과 같은 경로를 거쳐, Apple Music 대기열 끝에서 '이어서 재생 예정'으로 넘어가게 한다
+    func uiNext() { handle(CommandMessage(command: .next)) }
+    func uiPrev() { handle(CommandMessage(command: .prev)) }
+
     /// 대기열 화면용: 지금 곡과 뒤에 남은 곡(읽기만 한다)
     func uiCurrentAndUpcoming() -> (current: QueueEntry, upcoming: [QueueEntry])? {
         appleMusicActive ? library.currentAndUpcoming() : nil

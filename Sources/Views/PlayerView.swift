@@ -642,7 +642,7 @@ struct PlayerView: View {
             HStack(spacing: 36) {
                 Button {
                     Haptics.tap()
-                    if amNow != nil { appleMusic.music.prev() } else { Task { @MainActor in player.previous() } }
+                    if amNow != nil { appleMusic.uiPrev() } else { Task { @MainActor in player.previous() } }
                 } label: {
                     Image(systemName: "backward.fill").font(.title)
                 }
@@ -673,7 +673,7 @@ struct PlayerView: View {
 
                 Button {
                     Haptics.tap()
-                    if amNow != nil { appleMusic.music.next() } else { Task { @MainActor in player.next() } }
+                    if amNow != nil { appleMusic.uiNext() } else { Task { @MainActor in player.next() } }
                 } label: {
                     Image(systemName: "forward.fill").font(.title)
                 }
