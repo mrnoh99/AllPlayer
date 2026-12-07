@@ -22,6 +22,8 @@ struct Track: Identifiable, Hashable, Codable, Transferable {
     var genre: String?
     var duration: TimeInterval?
     var sampleRate: Double?
+    /// 비트 깊이(예: 16, 24). 파일을 열어 읽은 뒤에만 채워진다(형식 배지 표시용).
+    var bitDepth: Int?
     /// Classical: composer and work (e.g. "Symphony No. 5"), from the file's tags.
     var composer: String?
     var work: String?
