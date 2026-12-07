@@ -845,6 +845,12 @@ final class MusicLibraryProvider {
     /// 파일 재생이 끝나기 직전에 미리 맞춰 둔 Apple Music 대기열(소리는 내지 않는다). 곡 목록이 같은 재생 요청이 오면 그대로 쓴다.
     private var preparedEntries: [QueueEntry]?
 
+    /// 대기열 모두 지우기: 이 앱이 만든 대기열 기록과 미리 준비한 대기열을 비운다.
+    func clearManagedQueue() {
+        preparedEntries = nil
+        managedQueue = []
+    }
+
     func prepareQueue(_ entries: [QueueEntry]) {
         guard !entries.isEmpty, preparedEntries != entries, player.playbackState != .playing,
               MPMediaLibrary.authorizationStatus() == .authorized else { return }

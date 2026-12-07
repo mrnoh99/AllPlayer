@@ -16,6 +16,7 @@ struct QueueView: View {
     @State private var editMode: EditMode = .inactive
     @State private var trackToAdd: Track?
     @State private var draggingRow: Int?
+    @State private var confirmClearAll = false
 
     var body: some View {
         List {
@@ -27,6 +28,25 @@ struct QueueView: View {
         .environment(\.editMode, $editMode)
         .navigationTitle("Queue")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(role: .destructive) { confirmClearAll = true } label: {
+                    Label("모두 지우기", systemImage: "trash")
+                }
+                .disabled(player.queue.isEmpty && !appleMusic.appleMusicActive && remoteServer.chain.isEmpty)
+            }
+        }
+        .confirmationDialog("대기열을 모두 지울까요?", isPresented: $confirmClearAll, titleVisibility: .visible) {
+            Button("모두 지우기(재생도 멈춤)", role: .destructive) {
+                editMode = .inactive
+                player.clearQueue()
+                appleMusic.uiClearAppleMusic()
+                remoteServer.chainClear()
+            }
+            Button("취소", role: .cancel) {}
+        } message: {
+            Text("파일 대기열, Apple Music, 이어서 재생 예정을 모두 비웁니다.")
+        }
         .onChange(of: player.queue.isEmpty) { _, isEmpty in
             if isEmpty { editMode = .inactive }
         }
@@ -100,7 +120,15 @@ struct QueueView: View {
                     musicRow(e.title, e.artist, isCurrent: false)
                 }
             } header: {
-                Text("Apple Music 재생 중 (\(am.upcoming.count + 1)곡)").font(.headline).textCase(nil)
+                HStack {
+                    Text("Apple Music 재생 중 (\(am.upcoming.count + 1)곡)").font(.headline).textCase(nil)
+                    Spacer()
+                    Button(role: .destructive) { appleMusic.uiClearAppleMusic() } label: {
+                        Label("Clear", systemImage: "trash")
+                    }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                }
             }
         }
     }
