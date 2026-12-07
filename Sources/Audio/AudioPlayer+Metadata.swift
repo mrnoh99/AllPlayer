@@ -10,6 +10,13 @@ import UIKit
 extension AudioPlayer {
     // MARK: - Metadata
 
+    /// 비었거나 자리 표시 글자("undefined", "null", "unknown" 등)뿐인 태그 값은 nil 로 돌려준다.
+    nonisolated static func cleanTag(_ value: String?) -> String? {
+        guard let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        let placeholders: Set<String> = ["undefined", "null", "(null)", "nil", "<unknown>", "unknown", "[unknown]", "n/a", "none"]
+        return placeholders.contains(trimmed.lowercased()) ? nil : trimmed
+    }
+
     /// Asynchronously enriches the current track with embedded title/artist/album.
     func loadMetadata(for url: URL, trackID: String) {
         Task { [weak self] in
@@ -65,6 +72,14 @@ extension AudioPlayer {
                 if composer == nil { composer = dsd["COMPOSER"] }
                 if work == nil { work = dsd["WORK"] }
             }
+            // 태그 편집기가 비어 있는 값 대신 "undefined"·"null" 같은 글자를 써 넣은 파일이 있다.
+            // 그대로 두면 화면에 보이고 카탈로그 검색도 엉뚱한 앨범으로 이어지므로 없는 값으로 취급한다.
+            artist = Self.cleanTag(artist)
+            album = Self.cleanTag(album)
+            genre = Self.cleanTag(genre)
+            composer = Self.cleanTag(composer)
+            work = Self.cleanTag(work)
+
             // First pass: apply the file's embedded tags and start artwork resolution.
             let lookup: (artist: String?, album: String?)? = await MainActor.run {
                 guard let self,

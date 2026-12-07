@@ -30,6 +30,8 @@ struct AppleMusicBrowseView: View {
     @State private var searchTask: Task<Void, Never>?
     @State private var selectedPlaylist: MusicKit.Playlist?
     @State private var lastHomeError: String?
+    /// MusicKit 을 쓸 수 없어 공개 차트로 대신 보여 줄 때 화면 위에 띄우는 안내
+    @State private var notice: String?
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
 
@@ -62,6 +64,17 @@ struct AppleMusicBrowseView: View {
                     carouselView
                 } else {
                     resultsList
+                }
+            }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let notice {
+                    Text(notice)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16).padding(.vertical, 8)
+                        .background(.ultraThinMaterial)
                 }
             }
             .navigationTitle(mode.title)
@@ -155,17 +168,42 @@ struct AppleMusicBrowseView: View {
     // MARK: - 데이터 로드
 
     private func loadHome() async {
-        loading = true; errorText = nil; lastHomeError = nil
+        loading = true; errorText = nil; lastHomeError = nil; notice = nil
         defer { loading = false; lastLoadedAt = Date() }
+        var failure: String?
         do {
             homeSections = mode == .home ? await loadForYou() : try await loadCharts()
-            if homeSections.isEmpty && mode == .home {
-                errorText = "표시할 맞춤 추천이 없습니다. Apple Music 구독과 재생 기록이 있어야 나타납니다. 둘러보기는 '새로운 음악' 탭에서 볼 수 있습니다."
-                if let e = lastHomeError { errorText! += "\n\n[오류] " + String(e.prefix(180)) }
-            }
+            failure = lastHomeError
         } catch {
-            errorText = "Apple Music 를 불러오지 못했습니다. (구독·네트워크 확인)"
+            failure = String(describing: error)
         }
+        guard homeSections.isEmpty else { return }
+        // MusicKit 으로 아무것도 못 받았다: 개발자 토큰 오류 등. 공개 인기 차트로 대신 보여 주고 이유를 알려 준다.
+        let fallback = await ITunesBrowse.charts()
+        if !fallback.isEmpty {
+            homeSections = fallback.map { sec in
+                BrowseSection(title: sec.title, rows: sec.items.map(iTunesRow))
+            }
+            notice = "MusicKit 을 사용할 수 없어 공개 인기 차트를 보여 줍니다. " + Self.friendlyReason(failure)
+            return
+        }
+        if mode == .home && failure == nil {
+            errorText = "표시할 맞춤 추천이 없습니다. Apple Music 구독과 재생 기록이 있어야 나타납니다. 둘러보기는 '새로운 음악' 탭에서 볼 수 있습니다."
+        } else {
+            errorText = "Apple Music 를 불러오지 못했습니다. " + Self.friendlyReason(failure)
+        }
+    }
+
+    /// 오류 문자열을 사용자가 취할 조치가 보이는 문구로 바꾼다.
+    private static func friendlyReason(_ raw: String?) -> String {
+        guard let raw, !raw.isEmpty else { return "(구독·네트워크를 확인하세요)" }
+        if raw.contains("developerTokenRequestFailed") {
+            return "(개발자 토큰을 받지 못했습니다: 앱 ID 에 MusicKit 서비스가 켜져 있는지, 이 빌드의 번들 ID·서명이 맞는지 확인하세요)"
+        }
+        if raw.contains("permissionDenied") || raw.contains("notAuthorized") {
+            return "(음악 접근 권한을 허용해 주세요)"
+        }
+        return "(" + String(raw.prefix(120)) + ")"
     }
 
     private func loadForYou() async -> [BrowseSection] {
@@ -275,7 +313,33 @@ struct AppleMusicBrowseView: View {
             if !resp.playlists.isEmpty { result.append(BrowseSection(title: "플레이리스트", rows: resp.playlists.map(playlistRow))) }
             if !Task.isCancelled { searchSections = result }
         } catch {
-            if !Task.isCancelled { searchSections = [] }
+            if Task.isCancelled { return }
+            // MusicKit 검색이 안 되면 iTunes 공개 검색으로 대신한다
+            let fallback = await ITunesBrowse.search(term)
+            if Task.isCancelled { return }
+            searchSections = fallback.map { sec in BrowseSection(title: sec.title, rows: sec.items.map(iTunesRow)) }
+            if !fallback.isEmpty { notice = "MusicKit 검색을 사용할 수 없어 공개 검색 결과를 보여 줍니다." }
+        }
+    }
+
+    // MARK: - iTunes 공개 API 결과 행
+
+    private func iTunesRow(_ item: ITunesBrowse.Item) -> BrowseRow {
+        let actions = actions
+        return BrowseRow(id: (item.isSong ? "its-" : "ita-") + item.id, title: item.title, subtitle: item.artist,
+                         artworkURL: item.artworkURL) {
+            if item.isSong {
+                let entry = QueueEntry(id: "store:\(item.id)", title: item.title, artist: item.artist, storeID: item.id)
+                if actions.hasPlayingQueue { actions.playEntriesNow([entry]) } else { actions.playEntries([entry]) }
+                return
+            }
+            Task {
+                let entries = await ITunesBrowse.albumTracks(collectionID: item.id)
+                await MainActor.run {
+                    guard !entries.isEmpty else { return }
+                    if actions.hasPlayingQueue { actions.playEntriesNow(entries) } else { actions.playEntries(entries) }
+                }
+            }
         }
     }
 
@@ -591,6 +655,84 @@ extension View {
                             prompt: "Apple Music 검색")
         } else {
             self
+        }
+    }
+}
+
+
+// MARK: - MusicKit 대체: iTunes 공개 API (개발자 토큰 없이 동작)
+
+/// MusicKit 개발자 토큰을 받지 못할 때(앱 ID 설정·서명 문제 등) 인기 차트와 검색을 대신 보여 주기 위한 읽기 전용 조회.
+/// 맞춤 추천·재생 기록은 대신할 수 없다.
+private enum ITunesBrowse {
+    struct Item {
+        let id: String
+        let title: String
+        let artist: String
+        let artworkURL: URL?
+        let isSong: Bool
+    }
+
+    private static var region: String { (Locale.current.region?.identifier ?? "US").lowercased() }
+
+    private static func json(_ url: URL?) async -> [String: Any]? {
+        guard let url else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 12
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    private static func art(_ s: String?) -> URL? {
+        guard let s else { return nil }
+        return URL(string: s.replacingOccurrences(of: "100x100", with: "300x300"))
+    }
+
+    /// 인기 앨범·노래 차트(Apple RSS)
+    static func charts() async -> [(title: String, items: [Item])] {
+        var out: [(title: String, items: [Item])] = []
+        for (kind, title, isSong) in [("albums", "인기 앨범", false), ("songs", "인기 노래", true)] {
+            let url = URL(string: "https://rss.marketingtools.apple.com/api/v2/\(region)/music/most-played/25/\(kind).json")
+            guard let root = await json(url), let feed = root["feed"] as? [String: Any],
+                  let results = feed["results"] as? [[String: Any]] else { continue }
+            let items: [Item] = results.compactMap { r in
+                guard let id = r["id"] as? String, let name = r["name"] as? String else { return nil }
+                return Item(id: id, title: name, artist: r["artistName"] as? String ?? "",
+                            artworkURL: art(r["artworkUrl100"] as? String), isSong: isSong)
+            }
+            if !items.isEmpty { out.append((title, items)) }
+        }
+        return out
+    }
+
+    /// 앨범·노래 검색
+    static func search(_ term: String) async -> [(title: String, items: [Item])] {
+        guard let q = term.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) else { return [] }
+        var out: [(title: String, items: [Item])] = []
+        for (entity, title, isSong) in [("album", "앨범", false), ("song", "노래", true)] {
+            let url = URL(string: "https://itunes.apple.com/search?term=\(q)&entity=\(entity)&limit=20&country=\(region)")
+            guard let root = await json(url), let results = root["results"] as? [[String: Any]] else { continue }
+            let items: [Item] = results.compactMap { r in
+                let id = isSong ? (r["trackId"] as? Int) : (r["collectionId"] as? Int)
+                let name = isSong ? (r["trackName"] as? String) : (r["collectionName"] as? String)
+                guard let id, let name else { return nil }
+                return Item(id: String(id), title: name, artist: r["artistName"] as? String ?? "",
+                            artworkURL: art(r["artworkUrl100"] as? String), isSong: isSong)
+            }
+            if !items.isEmpty { out.append((title, items)) }
+        }
+        return out
+    }
+
+    /// 앨범의 수록곡(스토어 ID 기준 재생 항목)
+    static func albumTracks(collectionID: String) async -> [QueueEntry] {
+        let url = URL(string: "https://itunes.apple.com/lookup?id=\(collectionID)&entity=song&country=\(region)")
+        guard let root = await json(url), let results = root["results"] as? [[String: Any]] else { return [] }
+        return results.compactMap { r in
+            guard r["wrapperType"] as? String == "track", let id = r["trackId"] as? Int,
+                  let name = r["trackName"] as? String else { return nil }
+            return QueueEntry(id: "store:\(id)", title: name, artist: r["artistName"] as? String, storeID: String(id))
         }
     }
 }
