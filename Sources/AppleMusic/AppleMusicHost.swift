@@ -725,6 +725,7 @@ final class AppleMusicHost: ObservableObject {
     private var macEstimateKey: String?
     private var macEstimateElapsed: Double = 0
     private var macEstimateAt = Date()
+    private var macEstimateFired: String?
 
     private func estimatedMacPosition() -> PlaybackPosition? {
         guard Platform.isMacLike, appleMusicActive, !(fileEngineIsActive?() ?? false),
@@ -734,11 +735,24 @@ final class AppleMusicHost: ObservableObject {
         if key != macEstimateKey {
             macEstimateKey = key
             macEstimateElapsed = 0
+            macEstimateFired = nil
         } else if np.isPlaying {
             macEstimateElapsed += min(now.timeIntervalSince(macEstimateAt), 2)
         }
         macEstimateAt = now
         guard let dur = np.catalog?.durationSeconds, dur > 0 else { return nil }
+        // Mac 은 곡이 끝나도 '지금 재생 중' 정보가 멈춤으로 바뀌지 않는 일이 있다(로그에 재생 상태 변화가 하나도 안 남음).
+        // 재생 중으로 보이는 채 길이를 1.5초 넘겼고 마지막 곡이며 예약 구간이 있으면 끝난 것으로 본다(곡마다 한 번).
+        if np.isPlaying, macEstimateElapsed >= dur + 1.5, macEstimateFired != key,
+           chainPending?() == true, !inAppleMusicStartGrace, macIsLastInManagedQueue(np),
+           now.timeIntervalSince(lastUserPauseAt) > 3 {
+            macEstimateFired = key
+            appleMusicWasPlaying = false
+            queueEndCheck?.cancel()
+            MPMusicPlayerController.systemMusicPlayer.pause()
+            AppLog.shared.add("대기열", "Mac: ‘\(np.title)’ 길이(\(Int(dur))초)를 넘겨 끝난 것으로 보고 예약된 구간으로 넘어감")
+            fireAppleMusicQueueFinished()
+        }
         return PlaybackPosition(elapsed: min(macEstimateElapsed, dur), duration: dur, isPlaying: np.isPlaying)
     }
 
