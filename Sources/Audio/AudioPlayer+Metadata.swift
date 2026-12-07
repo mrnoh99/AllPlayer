@@ -49,6 +49,7 @@ extension AudioPlayer {
                 }
             }
             let sampleRate = await AudioFormatReader.readSampleRate(from: url)
+            let bitDepth = await AudioFormatReader.readBitDepth(from: url)
             // AVFoundation doesn't expose FLAC Vorbis comments, so read them
             // directly (this is a FLAC library). Fills artist/album/year/genre
             // the common-metadata pass missed.
@@ -92,6 +93,7 @@ extension AudioPlayer {
                 if let composer, track.composer == nil { track.composer = composer }
                 if let work, track.work == nil { track.work = work }
                 if let sampleRate, track.sampleRate == nil { track.sampleRate = sampleRate }
+                if let bitDepth, track.bitDepth == nil { track.bitDepth = bitDepth }
                 // The file-name-derived title is kept; embedded title is only a fallback.
                 var updated = self.queue
                 updated[idx] = track

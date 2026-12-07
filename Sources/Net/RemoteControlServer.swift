@@ -716,7 +716,7 @@ final class RemoteControlServer: ObservableObject {
             errorMessage: player.errorMessage,
             audioFormat: player.currentTrack.flatMap { track in
                 // 형식 배지: "FLAC · 96 kHz". 낮춰 재생하면 "→ 48 kHz (reduced)"를 덧붙인다
-                guard let base = AudioFormatReader.badgeText(path: track.path, sampleRate: track.sampleRate,
+                guard let base = AudioFormatReader.badgeText(path: track.path, sampleRate: track.sampleRate, bitDepth: track.bitDepth,
                                                              dsdLabel: player.dopLabel ?? player.dsdPCMLabel,
                                                              isDoP: player.isDoPPlayback) else { return nil }
                 guard let reduction = player.rateReduction else { return base }
