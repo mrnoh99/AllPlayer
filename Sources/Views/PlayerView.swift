@@ -664,7 +664,7 @@ struct PlayerView: View {
                 } else {
                     Button {
                         Haptics.tap()
-                        if amNow != nil { appleMusic.music.togglePlayPause() } else { Task { @MainActor in player.togglePlayPause() } }
+                        if amNow != nil { appleMusic.uiTogglePlayPause() } else { Task { @MainActor in player.togglePlayPause() } }
                     } label: {
                         Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
                             .font(.system(size: 60))
